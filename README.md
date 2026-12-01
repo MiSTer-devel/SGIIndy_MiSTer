@@ -88,6 +88,29 @@ for one session.
 
 Disk and CD images go in the same folder, `/media/fat/games/SGIIndy/`.
 
+### More than one Indy on the same network
+
+You can skip this unless you run the core on two or more MiSTers on one
+network at the same time. Every core without a `boot1.rom` uses the same
+built-in Ethernet address, `08:00:69:12:34:56`, and two machines with one
+address clash on the network. To give a MiSTer its own address, run
+[`tools/make_boot1_rom.py`](tools/make_boot1_rom.py) once on that MiSTer
+(it has Python 3):
+
+```
+python3 make_boot1_rom.py
+```
+
+The script picks a random address under SGI's prefix (`08:00:69:xx:xx:xx`),
+prints it, and writes it to `/media/fat/games/SGIIndy/boot1.rom`. On a PC, run
+`python3 make_boot1_rom.py boot1.rom` and copy the file to that folder. The
+address takes effect the next time the core loads. In the PROM's command
+monitor, `printenv eaddr` shows it.
+
+Keep the file once it is written. The script will not replace an existing one
+unless you pass `--force`, and `--show` prints the address a file holds. A new
+address looks like a new machine to IRIX and to the rest of your network.
+
 ## Getting IRIX running
 
 [docs/installing-irix.md](docs/installing-irix.md) walks through both ways:

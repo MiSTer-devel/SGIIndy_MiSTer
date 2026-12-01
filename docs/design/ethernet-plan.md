@@ -173,8 +173,9 @@ macvlan, tap; `a2065_mode_available`).
 `08:00:69:61:56:f1`. The core already takes six bytes at ioctl index `0x40`
 before `boot.rom` (`sgiindy.sv`) and seeds them into the NVRAM where the PROM
 builds `eaddr` (`sgi_ds1386.sv`); today they come from
-`games/SGIIndy/boot1.rom`, which only `scripts/deploy.sh` writes, so every
-other user gets the default `08:00:69:12:34:56`. **Main sends them** at core
+`games/SGIIndy/boot1.rom`, which `scripts/deploy.sh` writes, or
+`tools/make_boot1_rom.py` with a random address for users with more than one
+Indy on a network; everyone else gets the default `08:00:69:12:34:56`. **Main sends them** at core
 load instead, before the framework's `bootN.rom` uploads; `mkmac.py` moves to
 the same formula. Two boards collide only if their eth0 addresses share the
 low 24 bits.

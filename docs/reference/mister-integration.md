@@ -381,7 +381,10 @@ PROM.
 `scripts/deploy.sh` writes that file on the device with
 `tools/misterdeploy/mkmac.py`: `08:00:69:12:34` (SGI's OUI) and the MiSTer's
 own last octet, so two boards on one network differ. Without the file the
-address is `08:00:69:12:34:56`. It cannot be compiled in, and it cannot be
+address is `08:00:69:12:34:56`. Users who install a release make the file with
+`tools/make_boot1_rom.py`, which picks a random `08:00:69:xx:xx:xx` address and
+prints it. The file only matters when two or more MiSTers run the core on one
+network (README, *More than one Indy on the same network*). It cannot be compiled in, and it cannot be
 absent: with no `eaddr` the IRIX 5.3 installer dereferences the null it gets
 back. The framework sends `boot1.rom` before `boot.rom`, whose download holds
 the machine in reset, so the address is latched long before the guest can read
@@ -566,7 +569,9 @@ an absent PROM, and a machine executing whatever DDR3 powered up with.
 `releases/boot.rom` is `roms/IP24_Indy/ip24prom.070-9101-011.bin` — PROM
 Monitor SGI Version 5.3 Rev B10, R4X00/R5000, IP24, the image every test here
 boots — under the name the framework looks for. `games/SGIIndy/boot1.rom`, the
-Ethernet address, is optional. Disk and CD images go wherever the OSD's file
+Ethernet address, is optional: it is needed only to run more than one Indy on
+one network, and `tools/make_boot1_rom.py` writes one with a random address.
+Disk and CD images go wherever the OSD's file
 selector can reach them, and the mount is remembered.
 [deploy-and-debug.md](deploy-and-debug.md) is the scripted path, for a build
 under development.

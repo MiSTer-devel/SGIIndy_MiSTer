@@ -147,7 +147,8 @@ bash scripts/deploy.sh [--no-launch] [--rom-only] [--rbf FILE] [--rom FILE]
    `games/SGIIndy/boot.rom`, md5-verified.
 4. Writes `games/SGIIndy/boot1.rom` on the device with
    `tools/misterdeploy/mkmac.py`: `08:00:69:12:34` and the MiSTer's own last
-   octet.
+   octet. This replaces the file on every deploy, including one a user made
+   with `tools/make_boot1_rom.py` (the random address for release installs).
 5. Pushes the bitstream — `output_files/sgiindy.rbf` unless `--rbf` names
    another — to `/media/fat/<MISTER_CORE_FOLDER>/<RBF_REMOTE>`, md5-verified.
 6. Launches it with `tools/misterdeploy/launch_unstable_core.py`, which reboots
