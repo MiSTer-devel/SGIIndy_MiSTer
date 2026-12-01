@@ -307,7 +307,8 @@ needed anyway — without an `eaddr` in the environment the IRIX 5.3 installer
 dereferences a null pointer (`eeprom_93c56.sv` has the chain) — so
 `sgi_ds1386.sv` writes one into those six NVRAM bytes at every reset. It comes
 from `games/SGIIndy/boot1.rom`, which the framework uploads at core start and
-`scripts/deploy.sh` generates with the MiSTer's own last octet in it;
+`scripts/deploy.sh` generates with the MiSTer's own last octet in it (or
+`tools/make_boot1_rom.py` with a random one, for a release install);
 `sgiindy.sv` falls back to `08:00:69:12:34:56` without it.
 
 ---

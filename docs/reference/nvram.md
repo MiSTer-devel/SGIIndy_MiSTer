@@ -47,7 +47,9 @@ Why, in the RTL:
 - **The Ethernet address is seeded, not stored.** `sgiindy.sv` latches it from
   `games/SGIIndy/boot1.rom`, which the framework uploads at `ioctl` index
   `0x40` at every core start and `scripts/deploy.sh` generates with the
-  MiSTer's own last octet in it (without the file, `08:00:69:12:34:56`).
+  MiSTer's own last octet in it (without the file, `08:00:69:12:34:56`; a
+  release install makes one with `tools/make_boot1_rom.py`, a random
+  `08:00:69:xx:xx:xx`).
   `sgi_ds1386.sv` writes it into device bytes `0x13A`–`0x13F` in the three
   clocks after every reset, and `eeprom_93c56.sv` into its words `0x7D`–`0x7F`.
 - **The `volume` variable is seeded once, on the first reset after a load.**
