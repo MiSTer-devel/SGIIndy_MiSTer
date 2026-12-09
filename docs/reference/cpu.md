@@ -17,7 +17,7 @@ repeating them.
 |---|---|
 | Part | MIPS R4600: MIPS III, big-endian, with its FPU |
 | Identity | `PRId` `0x2020` (implementation 0x20, revision 2.0); `FIR` `0x2020` |
-| Clock | `clk_sys`, 50 MHz, clock enable tied high; `Count` advances every second clock |
+| Clock | `clk_sys`, 50 MHz, clock enable tied high; `Count` advances 33 times every 50 clocks (33 MHz, so software sees a 66 MHz CPU) |
 | TLB | 48 entries, all matched at once, behind a one-page instruction mini-TLB and a four-entry data mini-TLB |
 | Instruction cache | 16 KB, direct-mapped, 32-byte lines, physically indexed and tagged |
 | Data cache | 16 KB, direct-mapped, 32-byte lines, write-back, physically indexed and tagged |
@@ -37,13 +37,23 @@ Instruction cache size: 16 Kbytes
 ```
 
 That was captured on build 25 (2026-09-08,
-`git show fddd123:tests/out/hw/hinv-b25.txt`); nothing it reads - `PRId`,
-`FIR`, `Config`, the rate of `Count` - has changed since. The 50 MHz is a
-measurement rather than a label: IRIX derives it from `Count`
-([docs/48](../history.md#48)), which `cpu_cop0.vhd` reads out as bits 32:1 of
-a counter that advances every clock, so it runs at 25 MHz - `bench/count_rate`
-on the board counts 49,999,991 ticks in two seconds
-([design/r4600-accuracy-clock-disk.md](../design/r4600-accuracy-clock-disk.md) §7).
+`git show fddd123:tests/out/hw/hinv-b25.txt`), under IRIX 5.3. **From build 65 `hinv`
+says 66 MHZ, under every IRIX**, because `Count` runs at 33 MHz on purpose.
+
+Software derives the speed from `Count`; nothing labels it. The PROM counts
+Count ticks across one DS1386 second and rounds to its table at PROM offset
+`0x7c210` (it sets `cpufreq`); IRIX 6.x times Count against 8254 counter 2
+(IRIX 6.2: `0x88019638`) and rounds to a table of real Indy speeds
+(`0x881abbe0`) whose lowest entry is 33,000,000 ticks - no Indy shipped below
+100 MHz. With `Count` at half the 50 MHz clock (25,000,000) IRIX 6.2 printed
+"66 MHZ" anyway and then timed everything with 33 M ticks a second: its clock
+ran at 0.76x real time (build 63, 95 s of `date` per 125 s). So
+`cpu_cop0.vhd` adds 33 every clock to a fraction that carries at 50, and
+`Count` (bits 32:1 of `COP0_9_COUNT`, which steps by 2) ticks exactly 33,000,000
+times a second, the tables' entry: the PROM, IRIX 5.3 and IRIX 6.x all see a
+66 MHz machine whose clock keeps time. Up to build 64 `Count` ran at 25 MHz
+(`bench/count_rate` counted 49,999,991 ticks in two seconds;
+[design/r4600-accuracy-clock-disk.md](../design/r4600-accuracy-clock-disk.md) §7).
 
 ## Where it comes from
 

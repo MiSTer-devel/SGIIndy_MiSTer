@@ -261,6 +261,20 @@ architecture arch of cpu_cop0 is
    signal COP0_6_WIRED                    : unsigned(5 downto 0)  := (others => '0');
    signal COP0_8_BADVIRTUALADDRESS        : unsigned(63 downto 0) := (others => '0');
    signal COP0_9_COUNT                    : unsigned(32 downto 0) := (others => '0');
+   -- SGI: COUNT RUNS AT 33 MHz, NOT AT HALF THE 50 MHz CLOCK. IRIX 6.x times
+   -- Count against the 8254 and rounds the rate to its table of real Indy
+   -- speeds (IRIX 6.2: 0x881ABBE0), whose lowest entry is 33,000,000 - no
+   -- Indy shipped below 100 MHz. Half of 50 MHz, 25,000,000, came out as
+   -- "66 MHZ" in hinv, and the kernel then timed everything with 33 M ticks
+   -- a second: its clock ran at 0.76x (95 s of `date` per 125 s, build 63).
+   -- Adding 33 every clock and carrying at 50 makes Count tick 33,000,000
+   -- times a second, the table's entry, so the PROM's cpufreq, IRIX 5.3 and
+   -- IRIX 6.x all see one 66 MHz machine with a clock that keeps time. The
+   -- pipeline still runs at 50 MHz. COP0_9_COUNT keeps its 33-bit shape
+   -- (Count = bits 32:1) and steps by 2, so every reader is unchanged.
+   constant COUNT_STEP                    : natural := 33;
+   constant COUNT_DIV                     : natural := 50;
+   signal count_frac                      : unsigned(5 downto 0) := (others => '0');
    signal COP0_10_ENTRYHI_addressSpaceID  : unsigned(7 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_virtualAddress  : unsigned(26 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_region          : unsigned(1 downto 0) := (others => '0'); 
@@ -960,7 +974,12 @@ begin
 
             -- count
             if (cop0Written9 = 0) then
-               COP0_9_COUNT <= COP0_9_COUNT + 1;
+               if (count_frac >= COUNT_DIV - COUNT_STEP) then
+                  count_frac   <= count_frac - (COUNT_DIV - COUNT_STEP);
+                  COP0_9_COUNT <= COP0_9_COUNT + 2;
+               else
+                  count_frac   <= count_frac + COUNT_STEP;
+               end if;
                if (COP0_9_COUNT(32 downto 1) = COP0_11_COMPARE) then
                   COP0_13_CAUSE_interruptPending(7) <= '1';
                end if;
