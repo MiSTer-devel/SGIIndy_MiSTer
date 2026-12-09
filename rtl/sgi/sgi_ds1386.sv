@@ -188,7 +188,8 @@ module sgi_ds1386 #(
     wire te = rtc[R_COMMAND][7];
 
     // ---- the MiSTer's clock ----------------------------------------------
-    // None of these three is reset: the host sends its time once, possibly
+    // None of these three is reset: the host sends its time at core start
+    // (and every minute after, see host_agrees), possibly
     // while the machine is still held in reset (boot.rom's download holds it
     // for 65,535 clocks after Main has already sent the RTC), and a battery
     // backed clock does not forget the time because the machine was reset.
@@ -205,6 +206,33 @@ module sgi_ds1386 #(
     // Day of week: 1 = Monday here (IRIS: Jan 1 1970, a Thursday, is 5), 0 =
     // Sunday from the host.
     wire [7:0] host_day  = (host_rtc[55:48] == 8'd0) ? 8'h07 : host_rtc[55:48];
+
+    // A RESEND THAT AGREES WITH THE CLOCK IS IGNORED. Main does not send the
+    // time once: it sends it at core start and again every 60 s
+    // (Main_MiSTer user_io.cpp, user_io_poll's rtc_timer). The host's time
+    // has whole seconds only, so loading it zeroes the hundredths at whatever
+    // moment the resend lands, and the next seconds change can come up to a
+    // second late. The PROM measures the CPU's speed as Count ticks between
+    // two seconds changes (0xBFC311E0) and rounds the result to its table of
+    // known speeds, so a resend inside that window turned the 50 MHz machine
+    // into a "66 MHZ" one in `cpufreq` and hinv, on some boots and not
+    // others. So a resend loads only when it is a different time: another
+    // date, or more than two seconds away from ours. The first time always
+    // loads, and so does a host whose clock was set after the core started
+    // (NTP).
+    function automatic logic [16:0] bcd_sod(input logic [7:0] h, input logic [7:0] m,
+                                            input logic [7:0] s);
+        bcd_sod = 17'((h[7:4] * 10 + h[3:0]) * 3600 + (m[7:4] * 10 + m[3:0]) * 60
+                      + (s[7:4] * 10 + s[3:0]));
+    endfunction
+    wire [16:0] host_sod = bcd_sod(host_rtc[23:16], host_rtc[15:8], host_rtc[7:0]);
+    wire [16:0] our_sod  = bcd_sod(rtc[R_HOURS], rtc[R_MINUTES], rtc[R_SECONDS]);
+    wire [16:0] sod_diff = (host_sod > our_sod) ? host_sod - our_sod : our_sod - host_sod;
+    wire        host_agrees = host_valid
+                           && host_rtc[31:24] == rtc[R_DATE]
+                           && host_rtc[39:32] == rtc[R_MONTH]
+                           && host_year       == rtc[R_YEAR]
+                           && sod_diff <= 17'd2;
 
     // ---- bus ------------------------------------------------------------
     // Device byte for each half of the doubleword: w=0 is the byte at addr+0,
@@ -323,7 +351,12 @@ module sgi_ds1386 #(
             tick           <= 32'd0;
         end else begin
             //---------------- the clock ----------------
-            if (host_pending && host_rtc[64] == host_toggle_q) begin
+            if (host_pending && host_rtc[64] == host_toggle_q && host_agrees) begin
+                // The same time again: keep the clock's phase, and let this
+                // clock's tick below run as if nothing had arrived.
+                host_pending <= 1'b0;
+            end
+            if (host_pending && host_rtc[64] == host_toggle_q && !host_agrees) begin
                 // A new host time, loaded whole. hps_io writes the 65 bits a
                 // word at a time and toggles bit 64 last, so by the clock
                 // after the toggle every field is the new one.
