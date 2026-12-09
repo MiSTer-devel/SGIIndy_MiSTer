@@ -275,6 +275,7 @@ architecture arch of cpu_cop0 is
    constant COUNT_STEP                    : natural := 33;
    constant COUNT_DIV                     : natural := 50;
    signal count_frac                      : unsigned(5 downto 0) := (others => '0');
+   signal compare_m1                      : unsigned(31 downto 0) := (others => '1');  -- Compare - 1
    signal COP0_10_ENTRYHI_addressSpaceID  : unsigned(7 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_virtualAddress  : unsigned(26 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_region          : unsigned(1 downto 0) := (others => '0'); 
@@ -875,6 +876,7 @@ begin
             COP0_10_ENTRYHI_virtualAddress  <= (others => '0'); 
             COP0_10_ENTRYHI_region          <= (others => '0'); 
             COP0_11_COMPARE                 <= ss_in(11)(31 downto 0); -- (others => '0');
+            compare_m1                      <= ss_in(11)(31 downto 0) - 1;
             COP0_12_SR_interruptEnable      <= ss_in(12)(0);           -- '0';
             COP0_12_SR_exceptionLevel       <= ss_in(12)(1);           -- '0';
             COP0_12_SR_errorLevel           <= ss_in(12)(2);           -- '1';
@@ -977,6 +979,14 @@ begin
                if (count_frac >= COUNT_DIV - COUNT_STEP) then
                   count_frac   <= count_frac - (COUNT_DIV - COUNT_STEP);
                   COP0_9_COUNT <= COP0_9_COUNT + 2;
+                  -- IP7 in the clock Count steps onto Compare, not one later:
+                  -- a Count value can last a single clock now, and software
+                  -- that reads Cause and then Count (cpu-tests
+                  -- cp0/compare_sets_ip7) must not see Count past Compare
+                  -- with IP7 still clear.
+                  if (COP0_9_COUNT(32 downto 1) = compare_m1) then
+                     COP0_13_CAUSE_interruptPending(7) <= '1';
+                  end if;
                else
                   count_frac   <= count_frac + COUNT_STEP;
                end if;
@@ -1149,6 +1159,7 @@ begin
                            
                         when 11 =>
                            COP0_11_COMPARE   <= writeValue(31 downto 0);
+                           compare_m1        <= writeValue(31 downto 0) - 1;
                            COP0_13_CAUSE_interruptPending(7) <= '0';
                         
                         when 12 =>
