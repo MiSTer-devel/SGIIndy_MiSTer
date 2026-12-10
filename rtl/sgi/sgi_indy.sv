@@ -405,13 +405,24 @@ module sgi_indy #(
     generate if (CPU_XCLK != 0) begin : g_xclk
         assign cpu_clk = clk_cpu;
 
+        // Registered on the bus side first: the tightest bus-to-CPU edge pair
+        // is 5 ns apart, enough for a register-to-register hop and not for
+        // INT2's gating in front of it (the first fit missed by 1.4 ns on
+        // irq_lines). One bus clock of interrupt latency.
+        logic        bus_cpu_reset;
+        logic  [4:0] bus_irq_lines;
+        always_ff @(posedge clk) begin
+            bus_cpu_reset <= reset | cpu_hold;
+            bus_irq_lines <= irq_lines;
+        end
+
         always_ff @(posedge clk_cpu) begin
-            cpu_reset     <= reset | cpu_hold;
+            cpu_reset     <= bus_cpu_reset;
             cpu_ce        <= ce;
             cpu_boot_pc   <= boot_pc;
             cpu_icache_en <= icache_en;
             cpu_dcache_en <= dcache_en;
-            cpu_irq_lines <= irq_lines;
+            cpu_irq_lines <= bus_irq_lines;
         end
 
         cpu_xclk u_xclk (
@@ -1223,8 +1234,11 @@ module sgi_indy #(
     // CPU_XCLK they are one-CPU-clock pulses the bus clock could miss, and
     // "clocks" means CPU clocks); the arbiter's and the second level's in
     // the bus clock, below.
-    logic cpu_ctr_reset;
-    always_ff @(posedge cpu_clk) cpu_ctr_reset <= reset;
+    // reset is combinational at the top level: one bus-clock register before
+    // the CPU-clock one, for the same 5 ns reason as bus_cpu_reset above.
+    logic bus_ctr_reset, cpu_ctr_reset;
+    always_ff @(posedge clk)     bus_ctr_reset <= reset;
+    always_ff @(posedge cpu_clk) cpu_ctr_reset <= bus_ctr_reset;
 
     always_ff @(posedge cpu_clk) begin
         if (cpu_ctr_reset) begin
