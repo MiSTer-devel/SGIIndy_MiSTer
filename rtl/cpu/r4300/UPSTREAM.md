@@ -314,7 +314,11 @@ replayed for exactly one CPU clock. The two clocks are synchronous, so it is
 plain timed register-to-register logic, not KI's synchronisers and
 mailboxes, and every one-clock handshake listed above still sees one clock.
 `cpu_cop0.vhd` takes `clk_cpu_66` to keep Count at 33 MHz (99 per 200
-clocks).
+clocks). On the board (47a9330 against build 67, same session): IRIX 6.2
+boots in 87.7 s instead of 94.3 s, hinv reports 66 MHz, the clock keeps
+time (313 s against the host's 312.6 s), file sums match; the IRIS bench is
+exactly 1.333x on cache-resident kernels (Dhrystone 69.6 -> 92.8 DMIPS),
+0.96-1.0x on DRAM-bound ones; hardware cpu-tests 2752/3, as build 66.
 
 ## Results
 
