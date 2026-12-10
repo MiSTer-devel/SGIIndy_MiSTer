@@ -33,7 +33,11 @@ spec = importlib.util.spec_from_file_location("p", "/media/fat/sgidbg/ddr3_peek.
 _m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(_m)
 
-RAM_PHYS, RAM_ARM, RAM_LEN = 0x08000000, 0x38000000, 0x08000000
+# Up to 192 MB (build 67). The first 128 MB is at ARM 0x38000000; the third
+# 64 MB bank wraps to the bottom of the core's 256 MB window, ARM 0x30000000,
+# because ddr3_mux takes the window offset modulo 256 MB.
+RAM_PHYS, RAM_ARM, RAM_LEN = 0x08000000, 0x38000000, 0x0C000000
+WIN_ARM = 0x30000000
 PROM_PHYS, PROM_ARM, PROM_LEN = 0x1FC00000, 0x35000000, 0x00080000
 
 
@@ -46,7 +50,7 @@ def to_arm(addr):
     else:
         phys = addr
     if RAM_PHYS <= phys < RAM_PHYS + RAM_LEN:
-        return RAM_ARM + (phys - RAM_PHYS), "main memory"
+        return WIN_ARM + ((RAM_ARM - WIN_ARM + phys - RAM_PHYS) & 0x0FFFFFFF), "main memory"
     if PROM_PHYS <= phys < PROM_PHYS + PROM_LEN:
         return PROM_ARM + (phys - PROM_PHYS), "boot PROM"
     sys.exit("0x%08x -> physical 0x%08x, which is not main memory or the PROM"

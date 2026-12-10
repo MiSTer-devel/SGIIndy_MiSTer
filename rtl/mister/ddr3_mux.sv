@@ -79,7 +79,14 @@ module ddr3_mux #(
     // the first into the frame buffer, cached as RAM that now exists. At
     // 0x08000000 the base is one constant address bit, so it adds no logic to
     // the CPU's path into this mux, and the frame buffer, PROM and beacon stay
-    // where every tool already looks for them. 0x00000000-0x03FFFFFF is free.
+    // where every tool already looks for them.
+    //
+    // 192 MB WRAPS INTO 0x00000000 (build 67). wordaddr() is the window offset
+    // modulo 256 MB, so RAM offsets 128-192 MB come out at 0x00000000-
+    // 0x03FFFFFF, the 64 MB below the frame buffer that nothing used - the
+    // OSD's 192 MB setting needs no logic here, and a burst that crosses the
+    // 128 MB line wraps with it. Above 192 MB the wrap would reach the frame
+    // buffer, which is why there is no larger setting.
     parameter logic [31:0] BASE_RAM  = 32'h0800_0000,  // 128 MB
     parameter logic [31:0] BASE_FB   = 32'h0400_0000,  //  16 MB
     parameter logic [31:0] BASE_PROM = 32'h0500_0000,  // 512 KB

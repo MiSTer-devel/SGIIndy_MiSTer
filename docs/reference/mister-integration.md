@@ -64,6 +64,7 @@ selected by `DDRAM_ADDR[28:25] = 4'b0011` — ARM physical `0x30000000` up — a
 | PROM image (guest physical `0x1FC00000`) | `0x0500_0000` | `0x35000000` | 512 KB |
 | debug beacon (see below) | `0x0580_0000` | `0x35800000` | 49 × 8 bytes |
 | main memory (guest physical `0x08000000` up) | `0x0800_0000` | `0x38000000` | 128 MB |
+| main memory above 128 MB (192 MB setting) | `0x0000_0000` | `0x30000000` | 64 MB |
 
 The main memory region is sized for the largest size the OSD offers rather
 than for the selection. A map that moved with the menu would put the frame
@@ -348,7 +349,7 @@ keeps the settings in `SGIINDY_v1.CFG`.
 | top | Pri. disk (ID 1), Disk (ID 2) | `SC1`, `SC2` | disk images on SCSI IDs 1 and 2 |
 | top | CD-ROM (ID 6) | `SC3` | a CD-ROM image on ID 6 |
 | top | Load ROM | `F0,ROMBIN` | an SGI PROM image at ioctl index 0, the same index the automatic `boot.rom` uses, for that session only; the core is held in reset until the download finishes |
-| top | Memory: 32MB / 48MB / 64MB / 128MB | `O[13:12]` | main memory size; 32 MB is the default (the standard's "smallest that runs the usual OS") |
+| top | Memory: 32MB / 48MB / 64MB / 128MB / 192MB | `O[14:12]` | main memory size; 32 MB is the default (the standard's "smallest that runs the usual OS") |
 | top | Network interface: eth0 / None / eth1 / macvlan / tap0 | `O[26:24]` | the host side of `ec0` ([ethernet-plan.md](../design/ethernet-plan.md)); Main_MiSTer's `sgi_enet` reads the bits itself and reopens the link at once, so the row is outside *Changes pending*; the value order is Main's A2065 mode numbering, as on the HP 9000 |
 | P1 | Primary caches: On / Off | `O[11]` | both primary caches, for bisecting a fault onto them without a rebuild |
 | P2 | Display: Graphics / Serial console | `O[10]` | whether Newport answers on the bus. **Fitting it moves the console off the serial port**: ARCS installs a DisplayController with `ConsoleOut\|Output` and the PROM stops printing to the SCC, so *Serial console* is a real machine configuration, not a degraded mode |
@@ -444,21 +445,26 @@ GMT and applies `/etc/TIMEZONE`, so IRIX shows the MiSTer's time with
 
 ## Memory size
 
-**The OSD offers 48, 32 and 64 MB, and 48 is the default.** Every one of them
-is a size the MC can actually express, which is not the same as any number of
-megabytes. A bank is four SIMMs, and the parts that do not need the BNK bit
-give banks of 64, 16 and 4 MB, so an installable size is a sum of those across
-at most four banks: 32 is 16+16, 48 is 16+16+16, 64 is one bank.
-`rtl/sgi/sgi_memmap.sv` has the derivation. Asking for 32 as one 32 MB bank is
-what made `--ram-mb 32` fail once — the PROM probed a bank that could not
-answer and its own diagnostic said so. All three boot in simulation and the
-PROM reports each one back as `Memory size: NN Mbytes`.
+**The OSD offers 32, 48, 64, 128 and 192 MB, and 32 is the default.** Every
+one of them is a size the MC can actually express, which is not the same as any
+number of megabytes. A bank is four SIMMs, and the parts that do not need the BNK
+bit give banks of 64, 16 and 4 MB, so an installable size is a sum of those
+across at most four banks: 32 is 16+16, 48 is 16+16+16, 64 is one bank, 128 is
+64+64 and 192 is 64+64+64. `rtl/sgi/sgi_memmap.sv` has the derivation. Asking
+for 32 as one 32 MB bank is what made `--ram-mb 32` fail once - the PROM probed
+a bank that could not answer and its own diagnostic said so.
 
-`sgi_memmap.sv` will build 96 (64+16+16) and 128 (64+64) as well, and they
-were booted before being taken back out. **They are not offered**, because a
-size the board cannot hold is not a choice — it is a way to get "No usable
-memory found" out of a machine that looked fine in the menu — and main
-memory's region is 64 MB.
+**192 MB costs no logic** (build 67). Main memory's region is 128 MB at window
+offset `0x0800_0000`, and `ddr3_mux` forms the window offset modulo 256 MB, so
+offsets 128-192 MB land at `0x0000_0000`-`0x03FF_FFFF`, the 64 MB below the
+frame buffer that nothing used. A burst that crosses the 128 MB line wraps with
+it. Anything on the ARM that reads guest RAM has to wrap the same way:
+`guestmem.py` does, and Main's `sgi_enet.cpp` (the Ethernet DMA) maps the whole
+window for it. 256 MB, a real Indy's maximum, would need two-subbank SIMMs and
+64 MB more than the window has free.
+
+The Memory field is `O[14:12]`: it grew into bit 14, the debug build's Video
+debug row (now `O[28]`), so saved settings 0-3 keep their meaning.
 
 Changing the size resets the machine, because the PROM sizes memory exactly
 once: `szmem` probes the banks at boot and writes the result into the MC's

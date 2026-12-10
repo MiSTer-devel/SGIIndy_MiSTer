@@ -124,7 +124,7 @@ localparam CONF_STR = {
 	// this picks another PROM for one session only. See PROM DOWNLOAD below.
 	"F0,ROMBIN,Load ROM;",
 	"-;",
-	"O[13:12],Memory,32MB,48MB,64MB,128MB;",
+	"O[14:12],Memory,32MB,48MB,64MB,128MB,192MB;",
 	// THE NETWORK INTERFACE (docs/design/ethernet-plan.md) - which of the
 	// MiSTer's interfaces the Indy's ec0 is wired to. Main_MiSTer's sgi_enet
 	// reads these bits itself and reopens the link at once, so the row acts
@@ -168,7 +168,7 @@ localparam CONF_STR = {
 	// frame buffer's own colour index as grey with CMAP taken out of the path,
 	// and serves index 0x80 for a line-cache miss instead of black - so the
 	// three cases finally look different from each other.
-	"P9O[14],Video debug,Off,Raw index;",
+	"P9O[28],Video debug,Off,Raw index;",
 	// THE OTHER BRING-UP INSTRUMENT. With the graphics board unfitted the
 	// machine demonstrably runs - main memory carries szmem's walking-bit
 	// patterns - and the ARM's /dev/ttyS1 has counted rx:0 bytes, ever. So the
@@ -383,10 +383,21 @@ end
 //
 // 32 MB IS FIRST, SO IT IS THE DEFAULT: the OSD standard lists the smallest
 // size that runs the usual OS first. IRIX 5.3 runs in 32; IRIX 6.5 wants more.
-wire [1:0] mem_sel = cfg[13:12];
-wire [31:0] mem_mb = (mem_sel == 2'd1) ? 32'd48
-                   : (mem_sel == 2'd2) ? 32'd64
-                   : (mem_sel == 2'd3) ? 32'd128
+// 192 MB IS 64 + 64 + 64 (build 67), three banks the way 48 is three banks of
+// 16. Main memory's DDR3 region is 128 MB at window offset 0x08000000, and
+// ddr3_mux's address is the window offset modulo 256 MB, so the third bank,
+// offsets 128-192 MB, lands at 0x00000000-0x03FFFFFF - the 64 MB below the
+// frame buffer that nothing used. Nothing moved and no mux logic changed.
+// Main's sgi_enet, which reads and writes guest RAM for the Ethernet DMA,
+// maps the whole window and wraps the same way (Main_MiSTer sgi-indy).
+// THE FIELD GREW INTO BIT 14 so saved settings keep their meaning: 0-3 are
+// 32/48/64/128 as before, and bit 14 was the debug build's "Video debug",
+// which moved to bit 28.
+wire [2:0] mem_sel = cfg[14:12];
+wire [31:0] mem_mb = (mem_sel == 3'd1) ? 32'd48
+                   : (mem_sel == 3'd2) ? 32'd64
+                   : (mem_sel == 3'd3) ? 32'd128
+                   : (mem_sel == 3'd4) ? 32'd192
                    :                     32'd32;
 
 //////////////////////////   RESET   /////////////////////////////
@@ -631,7 +642,7 @@ sgi_indy u_core
 	.dcache_en        (~cfg[11]),
 
 	.mem_mb           (mem_mb),
-	.dbg_raw_index    (cfg[14]),
+	.dbg_raw_index    (cfg[28]),
 
 	.audio_en         (~cfg[18]),
 	.audio_l          (hal2_l),
@@ -849,7 +860,7 @@ fb_linecache #(.TRACK_ZERO(1'b0)) u_linecache
 	.fetching (),
 	.urgent   (lc_urgent),
 	.dbg_skips (),
-	.dbg_miss_mark (cfg[14])
+	.dbg_miss_mark (cfg[28])
 );
 
 // While it fetches a line the display needs both plane sets, and ddr3_mux

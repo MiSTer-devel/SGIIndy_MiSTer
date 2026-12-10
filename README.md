@@ -14,7 +14,7 @@ programs drawn by a reimplementation of the Newport (XL) graphics board.
 | **Desktop** | X11 and the Indigo Magic desktop (4Dwm, the Toolchest, file manager, Console), keyboard and mouse |
 | **Graphics** | Newport with REX3, VC2, two XMAP9s, two CMAPs and the Bt445 RAMDAC, 24 bitplanes (`gfxinfo`: NG1 revision 4, REX3 revision B). X drawing, the IRIS GL demos (`ep`, `bongo`) and the xlock screen savers |
 | **CPU** | MIPS R4600 at 50 MHz with its FPU, 16 KB instruction and 16 KB data caches |
-| **Memory** | 32, 48, 64 or 128 MB |
+| **Memory** | 32, 48, 64, 128 or 192 MB |
 | **Storage** | the WD33C93 SCSI controller with two disks (SCSI IDs 1 and 2) and a CD-ROM drive (SCSI ID 6), all as image files on the SD card |
 | **Clock** | the Dallas DS1386 real-time clock, set from the MiSTer's clock at every start |
 | **Network** | the integral Ethernet (`ec0`, SEEQ 80C03 behind HPC3) on the MiSTer's eth0, eth1, a macvlan or tap0 (OSD *Network interface*); IRIX pings, telnets and FTPs at about 2.3 MB/s each way. Needs a Main_MiSTer with the SGI Indy support (`support/sgi`, not yet in the official MiSTer) |
@@ -140,7 +140,7 @@ settings (so does any other reset). Shut IRIX down first - see below.
 | top | **Disk (ID 2)** | a second disk |
 | top | **CD-ROM (ID 6)** | the CD-ROM drive: an ISO image of an SGI CD (`.iso`) |
 | top | **Load ROM** | a different boot PROM image for this session; `boot.rom` is loaded at every start |
-| top | **Memory** | 32 (the default), 48, 64 or 128 MB. IRIX 6.5 wants 64 or more |
+| top | **Memory** | 32 (the default), 48, 64, 128 or 192 MB. IRIX 6.5 wants 64 or more. With 192 MB, Ethernet needs the matching Main_MiSTer |
 | top | **Network interface** | which of the MiSTer's interfaces `ec0` uses: *eth0* (the default), *None* (a pulled cable), *eth1*, *macvlan* (eth0 with the Indy's own MAC) or *tap0*. Acts at once; needs the matching Main_MiSTer |
 | P1 Machine | **Primary caches** | *On*; *Off* runs uncached and is only useful for debugging |
 | P2 Video | **Display** | *Graphics* (Newport) or *Serial console*: with no graphics board the PROM and IRIX use the serial console on the MiSTer's UART pins |

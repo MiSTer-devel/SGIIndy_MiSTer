@@ -153,8 +153,10 @@ static void tick()
                        b.addr, n, (unsigned long long)(mem.count(b.addr) ? mem[b.addr] : 0));
             if (getenv("DDR3_DEBUG"))
                 printf("      [bridge] read addr=%08x burst=%d\n", b.addr, n);
-            // A main-memory word address: region offset 0x08000000 and up.
-            bool ram = ((b.addr & 0x1FFFFFFu) >= 0x1000000u);
+            // A main-memory word address: region offset 0x08000000 and up, or
+            // the 192 MB setting's third bank, wrapped to 0x00000000-0x03FFFFFF.
+            bool ram = ((b.addr & 0x1FFFFFFu) >= 0x1000000u)
+                    || ((b.addr & 0x1FFFFFFu) < 0x800000u);
             if (ram) { x_n_ram++; x_ahead += read_pipe.size(); }
             x_clean_q.push_back(read_pipe.empty());
             for (int w = 0; w < n; w++)
@@ -234,7 +236,7 @@ int main(int argc, char **argv)
     printf("running %d cycles of four-master traffic ...\n", ROUNDS);
 
     auto region_size = [](Master *m) -> uint32_t {
-        if (m == &m_ram)  return 128u * 1024 * 1024;   // the OSD's largest
+        if (m == &m_ram)  return 192u * 1024 * 1024;   // the OSD's largest; 128-192 MB wraps to 0
         if (m == &m_prom) return 512u * 1024;
         return 8u * 1024 * 1024;               // frame buffer, a slice of it
     };
@@ -411,7 +413,8 @@ int main(int argc, char **argv)
                           const std::map<uint32_t, uint64_t> &sh) {
             uint64_t n = 0, bad = 0;
             for (auto &kv : sh) {
-                uint32_t w = (3u << 25) | ((base + kv.first) >> 3);
+                // The window offset is modulo 256 MB: RAM above 128 MB wraps to 0.
+                uint32_t w = (3u << 25) | (((base + kv.first) & 0x0FFFFFFFu) >> 3);
                 uint64_t got = mem.count(w) ? mem[w] : 0;
                 n++;
                 if (got != kv.second) { bad++; fail(what, kv.first, kv.second, got); }
