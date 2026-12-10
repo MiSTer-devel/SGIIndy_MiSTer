@@ -345,6 +345,23 @@ architecture arch of cpu is
       return result;
    end function;
 
+   -- SGI: is an instruction fetch from `a` TLB-mapped? The table that used to
+   -- be written out inline as TLB_instrMapped1/2 - see there for why each arm
+   -- is what it is. A function so the fetch side can evaluate it on every
+   -- SOURCE of the fetch address in parallel and mux the one-bit answers
+   -- (TLB_instrMapped1), instead of muxing 64-bit addresses first and decoding
+   -- the result. Only bits 63:60, 31:29 of `a` matter.
+   function instr_mapped(a : unsigned(63 downto 0); r64 : std_logic;
+                         pm : unsigned(1 downto 0); kuu : std_logic) return std_logic is
+   begin
+      if (r64 = '1' and a(63 downto 60) < 8 and kuu = '0') then return '1'; end if;
+      if (r64 = '1' and pm = "00" and a(63 downto 62) = "11" and a(31 downto 30) = "11") then return '1'; end if;
+      if (r64 = '0' and pm = "00" and ((a(31 downto 29) < 4 and kuu = '0') or a(31 downto 29) = 6 or a(31 downto 29) = 7)) then return '1'; end if;
+      if (r64 = '0' and pm = "01" and ((a(31 downto 29) < 4 and kuu = '0') or a(31 downto 29) = 6)) then return '1'; end if;
+      if (r64 = '0' and pm = "10" and (a(31 downto 29) < 4 and kuu = '0')) then return '1'; end if;
+      return '0';
+   end function;
+
    -- register file
    signal regs_address_a               : std_logic_vector(4 downto 0);
    signal regs_data_a                  : std_logic_vector(63 downto 0);
@@ -654,6 +671,9 @@ architecture arch of cpu is
    -- translated address - FetchIndexPhys1 below; bits 11:2 still do.)
    signal FetchIndex1                  : unsigned(13 downto 2) := (others => '0');
    signal FetchIndex2                  : unsigned(13 downto 2) := (others => '0');
+   -- SGI: FetchAddr1(31 downto 12) the same way, for the I-cache tag compare
+   -- and the kseg0 test - see TLB_instrMapped1 for the path it takes off.
+   signal FetchAddrCmp1                : unsigned(31 downto 12) := (others => '0');
    signal FetchAddrTLBMuxed1           : unsigned(31 downto 0) := (others => '0'); 
    signal FetchAddrTLBMuxed2           : unsigned(31 downto 0) := (others => '0');
    -- SGI: THE INSTRUCTION CACHE IS PHYSICALLY INDEXED (docs/47). Its index is
@@ -2248,7 +2268,7 @@ begin
 
    fetchCache1 <= '0' when (INSTRCACHEON = '0') else
                   TLB_instrUseCache when (TLB_instrMapped1 = '1') else
-                  kseg0_cached when (FetchAddr1(31 downto 29) = "100") else  -- SGI: was '1'. todo: only in kernelmode and only in 32bit mode
+                  kseg0_cached when (FetchAddrCmp1(31 downto 29) = "100") else  -- SGI: was '1'. todo: only in kernelmode and only in 32bit mode
                   '0';
 
    fetchCache2 <= '0' when (INSTRCACHEON = '0') else
@@ -2260,7 +2280,9 @@ begin
    
    FetchAddr <= FetchAddr2 when (FetchAddrSelect = '1') else FetchAddr1;
    
-   FetchAddrTLBMuxed1 <= TLB_instrAddrOutFound when (TLB_instrMapped1 = '1') else FetchAddr1(31 downto 0);
+   -- SGI: bits 11:0 of the unmapped arm are FetchIndex1 / don't-cares for the
+   -- tag compare (it reads 31:12 only); FetchAddrCmp1 is the flattened 31:12.
+   FetchAddrTLBMuxed1 <= TLB_instrAddrOutFound when (TLB_instrMapped1 = '1') else FetchAddrCmp1 & FetchIndex1(11 downto 2) & "00";
    FetchAddrTLBMuxed2 <= TLB_instrAddrOutFound when (TLB_instrMapped2 = '1') else FetchAddr2(31 downto 0);
 
    -- SGI: physical index bits 13:12 for the I-cache; see FetchIndexPhys1.
@@ -2286,13 +2308,26 @@ begin
    -- xkphys (0x8..0xB, bit 62 clear) and bits 31:30 = "11" leaves out
    -- ckseg0/ckseg1; what remains is cksseg, ckseg3 and the top of xkseg, all
    -- of them mapped.
+   -- SGI: FLATTENED, FOR A 66.7 MHz CPU CLOCK. This is instr_mapped(FetchAddr1)
+   -- - the same arms, the same priority as FetchAddr1 - but decoded on each
+   -- source first and muxed as one bit. The old form decoded FetchAddr1, which
+   -- for a jr/jalr is value1, the forwarding mux: forward selects -> value1 ->
+   -- FetchAddr1 -> this -> FetchAddrTLBMuxed1(13:12) -> the async tag MLAB ->
+   -- read_hit -> instrcache_fill was 16.8 ns, the worst fetch path in the CPU
+   -- and 2.0 ns over a 15 ns clock (fit of 2026-12-09). The same goes for
+   -- FetchAddrCmp1 below. The translate_off block after FetchIndex1 checks
+   -- both against the unflattened forms every clock.
    TLB_instrMapped1 <= '0' when INSTR_KSEG_ONLY else
-                       '1' when (region64 = '1' and FetchAddr1(63 downto 60) < 8 and kusegUnmapped = '0') else
-                       '1' when (region64 = '1' and privilegeMode = "00" and FetchAddr1(63 downto 62) = "11" and FetchAddr1(31 downto 30) = "11") else
-                       '1' when (region64 = '0' and privilegeMode = "00" and ((FetchAddr1(31 downto 29) < 4 and kusegUnmapped = '0') or FetchAddr1(31 downto 29) = 6 or FetchAddr1(31 downto 29) = 7)) else
-                       '1' when (region64 = '0' and privilegeMode = "01" and ((FetchAddr1(31 downto 29) < 4 and kusegUnmapped = '0') or FetchAddr1(31 downto 29) = 6)) else
-                       '1' when (region64 = '0' and privilegeMode = "10" and (FetchAddr1(31 downto 29) < 4 and kusegUnmapped = '0')) else
-                       '0';
+                       instr_mapped(exceptionPC,   region64, privilegeMode, kusegUnmapped) when (exception = '1' or exceptionStage1 = '1') else
+                       instr_mapped(PCnext,        region64, privilegeMode, kusegUnmapped) when (executeIgnoreNext = '1' or decodeNew = '0') else
+                       instr_mapped(resultData,    region64, privilegeMode, kusegUnmapped) when (decodeBranchType = BRANCH_ALWAYS_REG and
+                                                                                                executeForwardValue1 = '1' and resultWriteEnable = '1') else
+                       instr_mapped(writebackData, region64, privilegeMode, kusegUnmapped) when (decodeBranchType = BRANCH_ALWAYS_REG and
+                                                                                                writebackForwardValue1 = '1') else
+                       instr_mapped(decodeValue1,  region64, privilegeMode, kusegUnmapped) when (decodeBranchType = BRANCH_ALWAYS_REG) else
+                       instr_mapped(PCold0,        region64, privilegeMode, kusegUnmapped) when (decodeBranchType = BRANCH_JUMPIMM) else  -- bits 63:28 are PCold0's
+                       instr_mapped(eretPC,        region64, privilegeMode, kusegUnmapped) when (decodeBranchType = BRANCH_ERET) else
+                       instr_mapped(PCnext,        region64, privilegeMode, kusegUnmapped);
 
    TLB_instrMapped2 <= '0' when INSTR_KSEG_ONLY else
                        '1' when (region64 = '1' and FetchAddr2(63 downto 60) < 8 and kusegUnmapped = '0') else
@@ -3492,6 +3527,18 @@ begin
 
    FetchIndex2 <= PCnextBranch(13 downto 2);
 
+   -- SGI: and bits 31:12, flattened the same way. See FetchAddrCmp1.
+   FetchAddrCmp1 <= exceptionPC(31 downto 12)    when (exception = '1' or exceptionStage1 = '1') else
+                    PCnext(31 downto 12)         when (executeIgnoreNext = '1' or decodeNew = '0') else
+                    resultData(31 downto 12)     when (decodeBranchType = BRANCH_ALWAYS_REG and
+                                                       executeForwardValue1 = '1' and resultWriteEnable = '1') else
+                    writebackData(31 downto 12)  when (decodeBranchType = BRANCH_ALWAYS_REG and
+                                                       writebackForwardValue1 = '1') else
+                    decodeValue1(31 downto 12)   when (decodeBranchType = BRANCH_ALWAYS_REG) else
+                    PCold0(31 downto 28) & decodeJumpTarget(25 downto 10) when (decodeBranchType = BRANCH_JUMPIMM) else
+                    eretPC(31 downto 12)         when (decodeBranchType = BRANCH_ERET) else
+                    PCnext(31 downto 12);
+
 -- synthesis translate_off
    -- The two must never disagree; a mismatch would index a different cache line
    -- than the tag compare is checking.
@@ -3502,6 +3549,11 @@ begin
             report "FetchIndex1 drifted from FetchAddr1(13 downto 2)" severity failure;
          assert FetchIndex2 = FetchAddr2(13 downto 2)
             report "FetchIndex2 drifted from FetchAddr2(13 downto 2)" severity failure;
+         assert FetchAddrCmp1 = FetchAddr1(31 downto 12)
+            report "FetchAddrCmp1 drifted from FetchAddr1(31 downto 12)" severity failure;
+         assert INSTR_KSEG_ONLY or
+                TLB_instrMapped1 = instr_mapped(FetchAddr1, region64, privilegeMode, kusegUnmapped)
+            report "TLB_instrMapped1 drifted from instr_mapped(FetchAddr1)" severity failure;
       end if;
    end process;
 -- synthesis translate_on
