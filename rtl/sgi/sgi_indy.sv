@@ -53,9 +53,15 @@ module sgi_indy #(
     // clock on hardware; simulation shortens it with PIT_TICK_DIV, so a second
     // of audio costs the same fraction of a simulated second as a DELAY() does
     // and the PROM's wait for its startup tune still covers the tune.
-    parameter int AUDIO_CLK_HZ = 50_000_000
+    parameter int AUDIO_CLK_HZ = 50_000_000,
+    // 1: the CPU runs on clk_cpu (66.667 MHz on the board, the same PLL as
+    // clk, four CPU clocks to three bus clocks) and reaches r4300_bus through
+    // rtl/cpu/cpu_xclk.sv. 0: one clock, clk_cpu unused, exactly as before.
+    parameter int CPU_XCLK = 0
 )(
     input  logic        clk,
+    // The CPU's clock when CPU_XCLK = 1; see the parameter.
+    input  logic        clk_cpu,
     input  logic        ce,
     input  logic        reset,
     // Serial-side clock for the SCC: 3.6864 MHz on a real machine, and the
@@ -375,15 +381,105 @@ module sgi_indy #(
     // Register 31 at retirement, for the profiler's caller view (w10 below).
     logic [31:0] dbg_ra;
 
-    r4300_wrap u_cpu (
-        .clk              (clk),
-        .ce               (ce),
-        .reset            (reset | cpu_hold),
-        .boot_pc          (boot_pc),
+    // The CPU's clock, and every level it takes from the bus side registered
+    // into it. With CPU_XCLK = 1 the two clocks are synchronous (one PLL), so
+    // a plain register is a complete crossing for a level: Quartus times the
+    // path, there is nothing to resolve. See rtl/cpu/cpu_xclk.sv.
+    logic        cpu_clk;
+    logic        cpu_reset;
+    logic        cpu_ce;
+    logic [31:0] cpu_boot_pc;
+    logic        cpu_icache_en, cpu_dcache_en;
+    logic  [4:0] cpu_irq_lines;
 
-        .INSTRCACHEON     (icache_en),
-        .DATACACHEON      (dcache_en),
-        .irq_lines        (irq_lines),
+    // The CPU side of the memory port; the bus side keeps the mem_* names.
+    logic        cm_request, cm_rnw, cm_req64, cm_done;
+    logic [31:0] cm_address;
+    logic  [7:0] cm_writeMask;
+    logic [63:0] cm_dataWrite, cm_dataRead;
+    logic [191:0] cm_dataWrite3;
+    logic  [2:0] cm_size;
+    logic        cm_fill_grant, cm_fill_data_ready;
+    logic [63:0] cm_fill_data;
+
+    generate if (CPU_XCLK != 0) begin : g_xclk
+        assign cpu_clk = clk_cpu;
+
+        always_ff @(posedge clk_cpu) begin
+            cpu_reset     <= reset | cpu_hold;
+            cpu_ce        <= ce;
+            cpu_boot_pc   <= boot_pc;
+            cpu_icache_en <= icache_en;
+            cpu_dcache_en <= dcache_en;
+            cpu_irq_lines <= irq_lines;
+        end
+
+        cpu_xclk u_xclk (
+            .clk               (clk),
+            .clk_cpu           (clk_cpu),
+            .c_request         (cm_request),
+            .c_rnw             (cm_rnw),
+            .c_address         (cm_address),
+            .c_req64           (cm_req64),
+            .c_size            (cm_size),
+            .c_writeMask       (cm_writeMask),
+            .c_dataWrite       (cm_dataWrite),
+            .c_dataWrite3      (cm_dataWrite3),
+            .c_dataRead        (cm_dataRead),
+            .c_done            (cm_done),
+            .c_fill_grant      (cm_fill_grant),
+            .c_fill_data       (cm_fill_data),
+            .c_fill_data_ready (cm_fill_data_ready),
+            .b_request         (mem_request),
+            .b_rnw             (mem_rnw),
+            .b_address         (mem_address),
+            .b_req64           (mem_req64),
+            .b_size            (mem_size),
+            .b_writeMask       (mem_writeMask),
+            .b_dataWrite       (mem_dataWrite),
+            .b_dataWrite3      (mem_dataWrite3),
+            .b_dataRead        (mem_dataRead),
+            .b_done            (mem_done),
+            .b_fill_grant      (fill_grant),
+            .b_fill_data       (fill_data),
+            .b_fill_data_ready (fill_data_ready)
+        );
+    end else begin : g_oneclk
+        assign cpu_clk       = clk;
+        assign cpu_reset     = reset | cpu_hold;
+        assign cpu_ce        = ce;
+        assign cpu_boot_pc   = boot_pc;
+        assign cpu_icache_en = icache_en;
+        assign cpu_dcache_en = dcache_en;
+        assign cpu_irq_lines = irq_lines;
+
+        assign mem_request        = cm_request;
+        assign mem_rnw            = cm_rnw;
+        assign mem_address        = cm_address;
+        assign mem_req64          = cm_req64;
+        assign mem_size           = cm_size;
+        assign mem_writeMask      = cm_writeMask;
+        assign mem_dataWrite      = cm_dataWrite;
+        assign mem_dataWrite3     = cm_dataWrite3;
+        assign cm_dataRead        = mem_dataRead;
+        assign cm_done            = mem_done;
+        assign cm_fill_grant      = fill_grant;
+        assign cm_fill_data       = fill_data;
+        assign cm_fill_data_ready = fill_data_ready;
+    end endgenerate
+
+    r4300_wrap u_cpu (
+        .clk              (cpu_clk),
+        .ce               (cpu_ce),
+        .reset            (cpu_reset),
+        .boot_pc          (cpu_boot_pc),
+        // Count's rate is 33 MHz either way (cpu_cop0.vhd); this says which
+        // clock it is divided from.
+        .clk_cpu_66       (CPU_XCLK != 0),
+
+        .INSTRCACHEON     (cpu_icache_en),
+        .DATACACHEON      (cpu_dcache_en),
+        .irq_lines        (cpu_irq_lines),
 
         .error_instr      (cpu_error[0]),
         .error_stall      (cpu_error[1]),
@@ -406,20 +502,20 @@ module sgi_indy #(
         .dbg_ifetch       (dbg_ifetch),
         .dbg_dfetch       (dbg_dfetch),
 
-        .mem_request      (mem_request),
-        .mem_rnw          (mem_rnw),
-        .mem_address      (mem_address),
-        .mem_req64        (mem_req64),
-        .mem_size         (mem_size),
-        .mem_writeMask    (mem_writeMask),
-        .mem_dataWrite    (mem_dataWrite),
-        .mem_dataWrite3   (mem_dataWrite3),
-        .mem_dataRead     (mem_dataRead),
-        .mem_done         (mem_done),
+        .mem_request      (cm_request),
+        .mem_rnw          (cm_rnw),
+        .mem_address      (cm_address),
+        .mem_req64        (cm_req64),
+        .mem_size         (cm_size),
+        .mem_writeMask    (cm_writeMask),
+        .mem_dataWrite    (cm_dataWrite),
+        .mem_dataWrite3   (cm_dataWrite3),
+        .mem_dataRead     (cm_dataRead),
+        .mem_done         (cm_done),
 
-        .fill_grant       (fill_grant),
-        .fill_data        (fill_data),
-        .fill_data_ready  (fill_data_ready)
+        .fill_grant       (cm_fill_grant),
+        .fill_data        (cm_fill_data),
+        .fill_data_ready  (cm_fill_data_ready)
     );
 
     logic        bus_req, bus_we, bus_ack;
@@ -1123,8 +1219,15 @@ module sgi_indy #(
                  pc_tlbd_walks, pc_memreq, pc_irefills, pc_icached, pc_dma_n,
                  pc_pf_hits, pc_pf_fills, pc_dpf_hits, pc_dpf_fills;
 
-    always_ff @(posedge clk) begin
-        if (reset) begin
+    // The CPU's events are counted in the CPU's clock (cpu_clk: with
+    // CPU_XCLK they are one-CPU-clock pulses the bus clock could miss, and
+    // "clocks" means CPU clocks); the arbiter's and the second level's in
+    // the bus clock, below.
+    logic cpu_ctr_reset;
+    always_ff @(posedge cpu_clk) cpu_ctr_reset <= reset;
+
+    always_ff @(posedge cpu_clk) begin
+        if (cpu_ctr_reset) begin
             pf_tlbd_q     <= 1'b0;
             pf_tlbi_q     <= 1'b0;
             pc_retired    <= '0;
@@ -1145,12 +1248,6 @@ module sgi_indy #(
             pc_memreq     <= '0;
             pc_irefills   <= '0;
             pc_icached    <= '0;
-            pc_arb_wait   <= '0;
-            pc_dma_n      <= '0;
-            pc_pf_hits    <= '0;
-            pc_pf_fills   <= '0;
-            pc_dpf_hits   <= '0;
-            pc_dpf_fills  <= '0;
         end else begin
             pf_tlbd_q <= pf_tlbd;
             pf_tlbi_q <= pf_tlbi;
@@ -1172,6 +1269,18 @@ module sgi_indy #(
             if (cpu_perf[4])            pc_memreq     <= pc_memreq + 32'd1;
             if (cpu_perf[8])            pc_irefills   <= pc_irefills + 32'd1;
             if (cpu_perf[9])            pc_icached    <= pc_icached + 32'd1;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (reset) begin
+            pc_arb_wait   <= '0;
+            pc_dma_n      <= '0;
+            pc_pf_hits    <= '0;
+            pc_pf_fills   <= '0;
+            pc_dpf_hits   <= '0;
+            pc_dpf_fills  <= '0;
+        end else begin
             if (arb_cpu_wait)           pc_arb_wait   <= pc_arb_wait + 38'd1;
             if (arb_dma_go)             pc_dma_n      <= pc_dma_n + 32'd1;
             // With the second level on (build 56) these count its hits and

@@ -337,12 +337,17 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1), .VDNUM(VDNUM)) hps_io
 
 ///////////////////////////   CLOCKS   ///////////////////////////
 
-wire clk_sys, pll_locked;
+// clk_cpu is the CPU's own clock, 66.667 MHz off the same 400 MHz VCO as
+// clk_sys (/6 against /8): four CPU clocks to three system clocks, edges
+// aligned every 60 ns, every path between the two timed by Quartus as one
+// synchronous design. rtl/cpu/cpu_xclk.sv is the CPU's port across.
+wire clk_sys, clk_cpu, pll_locked;
 pll pll
 (
 	.refclk(CLK_50M),
 	.rst(0),
 	.outclk_0(clk_sys),
+	.outclk_1(clk_cpu),
 	.locked(pll_locked)
 );
 
@@ -627,9 +632,10 @@ wire [63:0] vdma_bcn [4];   // VDMA / Newport pixel-DMA diagnostics (docs/design
 wire [63:0] perf_bcn [13];  // CPU performance counters (docs/design/cpu-speed-tlb-icache.md; w9 build 37; w10 ver 13; w11 ver 16)
 wire [63:0] audio_bcn [3];  // HAL2 and the PBUS DMA engine (docs/design/audio.md; ver 15)
 
-sgi_indy u_core
+sgi_indy #(.CPU_XCLK(1)) u_core
 (
 	.clk              (clk_sys),
+	.clk_cpu          (clk_cpu),
 	.ce               (1'b1),
 	.reset            (reset),
 	.sclk             (sclk),

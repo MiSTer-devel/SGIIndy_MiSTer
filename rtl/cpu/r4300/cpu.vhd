@@ -84,6 +84,9 @@ entity cpu is
       -- SGI: one interrupt vector, Cause.IP[6:2], in place of upstream's two
       -- separate N64 lines - see cpu_cop0.vhd where it is assigned.
       irqLines              : in  std_logic_vector(4 downto 0);
+      -- SGI: '1' when this file's clocks are 66.667 MHz; see cpu_cop0.vhd's
+      -- Count divider.
+      clk_cpu_66            : in  std_logic := '0';
       cpuPaused             : in  std_logic;
       
       error_instr           : out std_logic := '0';
@@ -574,6 +577,10 @@ architecture arch of cpu is
    -- staging queue, the retained refill and stage-1 requests, the stage-4
    -- ready/valid handshake - is kept as is: it is what makes the 32-byte
    -- line's four-beat writeback safe against FIFO pressure.
+   --
+   -- clk1x = clk93 still holds when the CPU runs faster than the bus
+   -- (sgi_indy CPU_XCLK = 1): all three are then clk_cpu, and the crossing
+   -- to the 50 MHz bus is rtl/cpu/cpu_xclk.sv, outside this file.
    signal writefifo_rd_1x              : std_logic := '0';
    signal writefifo_rd_93              : std_logic := '0';
    signal mem_done_1                   : std_logic := '0';
@@ -5131,6 +5138,7 @@ begin
       error_TLB               => error_TLB,
       
       irqLines                => irqLines,   -- SGI
+      clk_cpu_66              => clk_cpu_66, -- SGI
       irqTrigger              => irqTrigger,
       decode_irq              => decode_irq,
 

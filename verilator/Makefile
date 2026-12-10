@@ -125,6 +125,7 @@ CPUTEST_V = \
 	$(RTL)/newport/np_cmap.sv \
 	$(RTL)/newport/np_bt445.sv \
 	$(RTL)/cpu/r4300_bus.sv \
+	$(RTL)/cpu/cpu_xclk.sv \
 	$(RTL)/cpu/generated/r4300_wrap.v
 
 CPUTEST_C = sim_cputest.cpp sim_devices.cpp
@@ -145,6 +146,16 @@ $(RTL)/cpu/generated/r4300_wrap.v:
 cputest: $(RTL)/cpu/generated/r4300_wrap.v
 	$V -cc --exe --build -j 0 --Mdir ./obj_dir --top-module sim_top \
 	   $(WM_OPT) -CFLAGS "-O2 -std=c++17 -I.." $(WM_W) \
+	   --x-assign fast --x-initial fast --noassert \
+	   -o Vsim_top $(CPUTEST_V) $(CPUTEST_C)
+
+# The same harness with the CPU on its own clock through rtl/cpu/cpu_xclk.sv,
+# as on the board (CPU_XCLK=1). Run it with --xclk, which drives clk_cpu at
+# 4/3 of clk, phase-locked; without --xclk clk_cpu follows clk, which also
+# exercises the crossing, at 1:1.
+cputest_xclk: $(RTL)/cpu/generated/r4300_wrap.v
+	$V -cc --exe --build -j 0 --Mdir ./obj_dir_xclk --top-module sim_top \
+	   $(WM_OPT) -CFLAGS "-O2 -std=c++17 -I.." $(WM_W) -GCPU_XCLK=1 \
 	   --x-assign fast --x-initial fast --noassert \
 	   -o Vsim_top $(CPUTEST_V) $(CPUTEST_C)
 

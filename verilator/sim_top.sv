@@ -12,9 +12,14 @@
 //  regressions still run in CI with no SDL, no window and no ImGui build.
 //============================================================================
 
-module sim_top
-(
+module sim_top #(
+    // 1: the CPU runs on clk_cpu through rtl/cpu/cpu_xclk.sv, as on the board
+    // (66.7 against 50 MHz). The cputest_xclk build sets it and the harness's
+    // --xclk drives clk_cpu at 4/3 of clk; 0 ignores clk_cpu.
+    parameter int CPU_XCLK = 0
+)(
     input  wire        clk,
+    input  wire        clk_cpu,
     input  wire        reset,
     // Serial-side clock for the SCC. On hardware this is 3.6864 MHz from a
     // PLL; here the harness supplies it directly so a test can pick a rate
@@ -207,9 +212,10 @@ module sim_top
     assign audio2 = audio_bcn[2];
 
     sgi_indy #(.MEM_MB(64), .RTC_TICK_DIV(5000), .PIT_TICK_DIV(5),
-               .AUDIO_CLK_HZ(5_000_000)) u_core
+               .AUDIO_CLK_HZ(5_000_000), .CPU_XCLK(CPU_XCLK)) u_core
     (
         .clk           (clk),
+        .clk_cpu       (clk_cpu),
         .ce            (1'b1),
         .reset         (reset),
         .sclk          (sclk),

@@ -88,4 +88,5 @@ set_global_assignment -name VHDL_FILE rtl/cpu/r4300/cpu_FPU.vhd
 set_global_assignment -name VHDL_FILE rtl/cpu/r4300/cpu.vhd
 set_global_assignment -name VHDL_FILE rtl/cpu/r4300_wrap.vhd
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/r4300_bus.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/cpu/cpu_xclk.sv
 

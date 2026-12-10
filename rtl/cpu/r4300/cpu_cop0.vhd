@@ -53,6 +53,8 @@ entity cpu_cop0 is
       -- SGI: one interrupt vector, Cause.IP[6:2], in place of upstream's two
       -- separate N64 lines. See where it is assigned, below.
       irqLines                : in  std_logic_vector(4 downto 0);
+      -- SGI: '1' when clk93 is 66.667 MHz; selects Count's divider below.
+      clk_cpu_66              : in  std_logic := '0';
       irqTrigger              : out std_logic;
       decode_irq              : in  std_logic;
 
@@ -269,12 +271,21 @@ architecture arch of cpu_cop0 is
    -- a second: its clock ran at 0.76x (95 s of `date` per 125 s, build 63).
    -- Adding 33 every clock and carrying at 50 makes Count tick 33,000,000
    -- times a second, the table's entry, so the PROM's cpufreq, IRIX 5.3 and
-   -- IRIX 6.x all see one 66 MHz machine with a clock that keeps time. The
-   -- pipeline still runs at 50 MHz. COP0_9_COUNT keeps its 33-bit shape
-   -- (Count = bits 32:1) and steps by 2, so every reader is unchanged.
-   constant COUNT_STEP                    : natural := 33;
-   constant COUNT_DIV                     : natural := 50;
-   signal count_frac                      : unsigned(5 downto 0) := (others => '0');
+   -- IRIX 6.x all see one 66 MHz machine with a clock that keeps time.
+   -- COP0_9_COUNT keeps its 33-bit shape (Count = bits 32:1) and steps by 2,
+   -- so every reader is unchanged.
+   --
+   -- With the pipeline on its own 66.667 MHz clock (clk_cpu_66 = '1',
+   -- rtl/cpu/cpu_xclk.sv) the same 33,000,000 a second is 99 per 200 clocks.
+   -- Half the clock would be 33.33 MHz, which IRIX would still round to the
+   -- table's 33 M and then keep time 1 % fast.
+   constant COUNT_STEP_50                 : natural := 33;
+   constant COUNT_DIV_50                  : natural := 50;
+   constant COUNT_STEP_66                 : natural := 99;
+   constant COUNT_DIV_66                  : natural := 200;
+   signal count_frac                      : unsigned(7 downto 0) := (others => '0');
+   signal count_wrap                      : unsigned(7 downto 0);   -- DIV - STEP
+   signal count_step                      : unsigned(7 downto 0);
    signal compare_m1                      : unsigned(31 downto 0) := (others => '1');  -- Compare - 1
    signal COP0_10_ENTRYHI_addressSpaceID  : unsigned(7 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_virtualAddress  : unsigned(26 downto 0) := (others => '0'); 
@@ -572,6 +583,12 @@ architecture arch of cpu_cop0 is
    signal ss_in  : t_ssarray := (others => (others => '0'));  
 
 begin 
+
+   -- SGI: Count's divider, per clock rate; see COUNT_STEP_50.
+   count_wrap <= to_unsigned(COUNT_DIV_66 - COUNT_STEP_66, 8) when (clk_cpu_66 = '1') else
+                 to_unsigned(COUNT_DIV_50 - COUNT_STEP_50, 8);
+   count_step <= to_unsigned(COUNT_STEP_66, 8) when (clk_cpu_66 = '1') else
+                 to_unsigned(COUNT_STEP_50, 8);
 
    COP0_enable   <= COP0_12_SR_enable_cop0;   -- SGI
    COP1_enable   <= COP0_12_SR_enable_cop1;
@@ -990,8 +1007,8 @@ begin
 
             -- count
             if (cop0Written9 = 0) then
-               if (count_frac >= COUNT_DIV - COUNT_STEP) then
-                  count_frac   <= count_frac - (COUNT_DIV - COUNT_STEP);
+               if (count_frac >= count_wrap) then
+                  count_frac   <= count_frac - count_wrap;
                   COP0_9_COUNT <= COP0_9_COUNT + 2;
                   -- IP7 in the clock Count steps onto Compare, not one later:
                   -- a Count value can last a single clock now, and software
@@ -1002,7 +1019,7 @@ begin
                      COP0_13_CAUSE_interruptPending(7) <= '1';
                   end if;
                else
-                  count_frac   <= count_frac + COUNT_STEP;
+                  count_frac   <= count_frac + count_step;
                end if;
                if (COP0_9_COUNT(32 downto 1) = COP0_11_COMPARE) then
                   COP0_13_CAUSE_interruptPending(7) <= '1';
