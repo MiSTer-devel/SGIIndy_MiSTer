@@ -280,6 +280,19 @@ architecture arch of cpu_cop0 is
    signal COP0_10_ENTRYHI_virtualAddress  : unsigned(26 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_region          : unsigned(1 downto 0) := (others => '0'); 
    signal COP0_11_COMPARE                 : unsigned(31 downto 0) := (others => '0');  
+   -- SGI: THE EXCEPTION ADDRESS IS CAPTURED ONE CLOCK LATE. excAddr is
+   -- calcMemAddr or value1 - the forwarding mux and the 64-bit address adder
+   -- of the execute stage - and from there it fanned straight into the 64-bit
+   -- BadVAddr, EntryHi, Context and XContext registers: 15 levels of logic,
+   -- 6.5 ns short of a 10 ns clock in build 54's fit (docs/design/cpu-100mhz.md,
+   -- step 0). So the address and its write strobe are registered here and
+   -- the four registers are written on the next clock. Nothing can read them
+   -- that soon: the handler's first instruction is fetched after the
+   -- exception clock and reaches execute two clocks later at the earliest,
+   -- the pipeline is flushed so no mtc0/tlbr of the faulting program lands
+   -- in between, and a second exception cannot be taken the next clock.
+   signal excAddr_q                       : unsigned(63 downto 0) := (others => '0');
+   signal excAddrWE_q                     : std_logic := '0';
    signal COP0_12_SR_interruptEnable      : std_logic := '0';
    signal COP0_12_SR_exceptionLevel       : std_logic := '0';
    signal COP0_12_SR_errorLevel           : std_logic := '0';
@@ -871,6 +884,7 @@ begin
             COP0_5_PAGEMASK                 <= (others => '0');
             COP0_6_WIRED                    <= ss_in(6)(5 downto 0); -- (others => '0');
             COP0_8_BADVIRTUALADDRESS        <= (others => '0');
+            excAddrWE_q                     <= '0';   -- SGI
             COP0_9_COUNT                    <= ss_in(9)(31 downto 0) & '0'; -- (others => '0');
             COP0_10_ENTRYHI_addressSpaceID  <= (others => '0'); 
             COP0_10_ENTRYHI_virtualAddress  <= (others => '0'); 
@@ -1374,9 +1388,13 @@ begin
                excAddr   := TLB_Instr_fetchAddrIn; 
             end if;
 
-            if (excAddrWE = '1') then
+            -- SGI: registered here, written on the next clock. See excAddr_q.
+            excAddr_q   <= excAddr;
+            excAddrWE_q <= excAddrWE;
 
-               COP0_4_CONTEXT_BADVPN          <= excAddr(31 downto 13);
+            if (excAddrWE_q = '1') then
+
+               COP0_4_CONTEXT_BADVPN          <= excAddr_q(31 downto 13);
 
                if (ADDR32_ONLY) then
                   -- See the generic. The upper half is a sign-extension of
@@ -1385,20 +1403,20 @@ begin
                   -- EntryHi's VPN2 is bits 31 downto 13 in 32-bit mode; the
                   -- bits above it are the 64-bit extension and read zero.
                   -- XContext is not written at all.
-                  COP0_8_BADVIRTUALADDRESS(63 downto 32) <= (others => excAddr(31));
-                  COP0_8_BADVIRTUALADDRESS(31 downto 0)  <= excAddr(31 downto 0);
+                  COP0_8_BADVIRTUALADDRESS(63 downto 32) <= (others => excAddr_q(31));
+                  COP0_8_BADVIRTUALADDRESS(31 downto 0)  <= excAddr_q(31 downto 0);
 
                   COP0_10_ENTRYHI_virtualAddress(26 downto 19) <= (others => '0');
-                  COP0_10_ENTRYHI_virtualAddress(18 downto 0)  <= excAddr(31 downto 13);
+                  COP0_10_ENTRYHI_virtualAddress(18 downto 0)  <= excAddr_q(31 downto 13);
                   COP0_10_ENTRYHI_region                       <= (others => '0');
                else
-                  COP0_8_BADVIRTUALADDRESS       <= excAddr;
+                  COP0_8_BADVIRTUALADDRESS       <= excAddr_q;
 
-                  COP0_10_ENTRYHI_virtualAddress <= excAddr(39 downto 13);
-                  COP0_10_ENTRYHI_region         <= excAddr(63 downto 62);
+                  COP0_10_ENTRYHI_virtualAddress <= excAddr_q(39 downto 13);
+                  COP0_10_ENTRYHI_region         <= excAddr_q(63 downto 62);
 
-                  COP0_20_XCONTEXT_Region        <= excAddr(63 downto 62);
-                  COP0_20_XCONTEXT_BadVPN        <= excAddr(39 downto 13);
+                  COP0_20_XCONTEXT_Region        <= excAddr_q(63 downto 62);
+                  COP0_20_XCONTEXT_BadVPN        <= excAddr_q(39 downto 13);
                end if;
             end if;
             
