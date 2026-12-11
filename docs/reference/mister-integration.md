@@ -7,31 +7,26 @@ the SCSI images, the keyboard, the mouse and the clock, the SCC on the board's
 UART, and VC2's raster to the scaler. This is how each of those is wired, and
 why.
 
-The current release is `releases/SGIIndy_20261116.rbf` (build 63, dated
-261116) with `releases/boot.rom`: a 128 KB second-level cache in block RAM
-(docs/design/cache-fill-latency.md sections 9-10), Ethernet (`ec0` on the
-MiSTer's network) and disk writes buffered by Main_MiSTer in place of the
-FPGA's SCSI block cache, IRIX 6 soft power-off (build 60), and the IRIX 6.5.22
-fixes of builds 61-63: kernel fetches from KSEG2 with Status.KX set, HAL2's
-AES read-back and parked clock generators, LUN 1-7 answering "no device", and
-a one-track data TOC from the CD-ROM. Ethernet and the write buffer need a
-Main_MiSTer with the SGI Indy support (`support/sgi`).
-It was built with Quartus Prime Lite 17.0.2 **on the Linux build machine
-(m900)** at fitter seed 3: 36,627 of 41,910 ALMs (87 %), and timing met in
-every check - worst setup slack +0.196 ns. `SEED=3 BUILD_DATE=261116 bash
-scripts/build.sh` on that machine rebuilds it; Quartus on Windows places the
-same inputs differently, so a bitstream is only bit-identical on the machine
-that built it. The earlier releases `SGIIndy_20260928.rbf` (build 50, seed 5,
-m900), `SGIIndy_20260927.rbf` (build 48, seed 5, m900) and
-`SGIIndy_20260918.rbf` (build 44, seed 1, built on Windows) stay in
-`releases/` beside it; the interim builds of this branch (SGIIndy_20261023,
-_20261025, _20261028 and _20261029) were folded into it. `scripts/build.sh` writes that report into `reports/` after every
+The current release is `releases/SGIIndy_20261211.rbf` (dated 261211): the CPU
+on its own 66.7 MHz clock (`rtl/cpu/cpu_xclk.sv`, see *Clocks*), `Count` at
+33 MHz so IRIX 6 keeps time, and a 192 MB memory setting. It keeps build 63's
+128 KB second-level cache, Ethernet and disk writes buffered by Main_MiSTer,
+which need a Main_MiSTer with the SGI Indy support (`support/sgi`); Ethernet
+at 192 MB needs the newer one that maps all of guest RAM.
+It was built with Quartus Prime Lite 17.0.2 **on Windows** at the project's
+fitter seed 3: 36,984 of 41,910 ALMs (88 %), and timing met in every check -
+worst setup slack +0.396 ns. `BUILD_DATE=261211 bash scripts/build.sh` is how
+it was built; Quartus on Linux places the same inputs differently. The earlier
+releases `SGIIndy_20261116.rbf` (build 63, seed 3, built on the Linux build
+machine m900), `SGIIndy_20260928.rbf` (build 50, seed 5, m900),
+`SGIIndy_20260927.rbf` (build 48, seed 5, m900) and `SGIIndy_20260918.rbf`
+(build 44, seed 1, built on Windows) stay in `releases/` beside it. `scripts/build.sh` writes that report into `reports/` after every
 compile; [deploy-and-debug.md](deploy-and-debug.md#building) has the flow.
 
 ## The map
 
 ```
- CLK_50M ─► pll ─► clk_sys, 50 MHz — every clock in the core but one
+ CLK_50M ─► pll ─► clk_sys, 50 MHz, and clk_cpu, 66.7 MHz, for the CPU
                      │
  hps_io ◄───────────►├─ OSD status, ioctl downloads (PROM, MAC), SCSI slots,
                      │  PS/2 keyboard and mouse, the MiSTer's RTC
@@ -49,7 +44,7 @@ compile; [deploy-and-debug.md](deploy-and-debug.md#building) has the flow.
 
 ## Memory: everything is in DDR3
 
-The machine has up to 128 MB of main memory and Newport 16 MB of frame buffer,
+The machine has up to 192 MB of main memory and Newport 16 MB of frame buffer,
 against about 690 KB of block RAM on the Cyclone V (5,662,720 bits), two
 thirds of which build 44 already uses for caches, line buffers and register
 files. There is no choice about where memory lives.
@@ -64,6 +59,7 @@ selected by `DDRAM_ADDR[28:25] = 4'b0011` — ARM physical `0x30000000` up — a
 | PROM image (guest physical `0x1FC00000`) | `0x0500_0000` | `0x35000000` | 512 KB |
 | debug beacon (see below) | `0x0580_0000` | `0x35800000` | 49 × 8 bytes |
 | main memory (guest physical `0x08000000` up) | `0x0800_0000` | `0x38000000` | 128 MB |
+| main memory above 128 MB (192 MB setting) | `0x0000_0000` | `0x30000000` | 64 MB |
 
 The main memory region is sized for the largest size the OSD offers rather
 than for the selection. A map that moved with the menu would put the frame
@@ -348,7 +344,7 @@ keeps the settings in `SGIINDY_v1.CFG`.
 | top | Pri. disk (ID 1), Disk (ID 2) | `SC1`, `SC2` | disk images on SCSI IDs 1 and 2 |
 | top | CD-ROM (ID 6) | `SC3` | a CD-ROM image on ID 6 |
 | top | Load ROM | `F0,ROMBIN` | an SGI PROM image at ioctl index 0, the same index the automatic `boot.rom` uses, for that session only; the core is held in reset until the download finishes |
-| top | Memory: 32MB / 48MB / 64MB / 128MB | `O[13:12]` | main memory size; 32 MB is the default (the standard's "smallest that runs the usual OS") |
+| top | Memory: 32MB / 48MB / 64MB / 128MB / 192MB | `O[14:12]` | main memory size; 32 MB is the default (the standard's "smallest that runs the usual OS") |
 | top | Network interface: eth0 / None / eth1 / macvlan / tap0 | `O[26:24]` | the host side of `ec0` ([ethernet-plan.md](../design/ethernet-plan.md)); Main_MiSTer's `sgi_enet` reads the bits itself and reopens the link at once, so the row is outside *Changes pending*; the value order is Main's A2065 mode numbering, as on the HP 9000 |
 | P1 | Primary caches: On / Off | `O[11]` | both primary caches, for bisecting a fault onto them without a rebuild |
 | P2 | Display: Graphics / Serial console | `O[10]` | whether Newport answers on the bus. **Fitting it moves the console off the serial port**: ARCS installs a DisplayController with `ConsoleOut\|Output` and the PROM stops printing to the SCC, so *Serial console* is a real machine configuration, not a degraded mode |
@@ -444,21 +440,26 @@ GMT and applies `/etc/TIMEZONE`, so IRIX shows the MiSTer's time with
 
 ## Memory size
 
-**The OSD offers 48, 32 and 64 MB, and 48 is the default.** Every one of them
-is a size the MC can actually express, which is not the same as any number of
-megabytes. A bank is four SIMMs, and the parts that do not need the BNK bit
-give banks of 64, 16 and 4 MB, so an installable size is a sum of those across
-at most four banks: 32 is 16+16, 48 is 16+16+16, 64 is one bank.
-`rtl/sgi/sgi_memmap.sv` has the derivation. Asking for 32 as one 32 MB bank is
-what made `--ram-mb 32` fail once — the PROM probed a bank that could not
-answer and its own diagnostic said so. All three boot in simulation and the
-PROM reports each one back as `Memory size: NN Mbytes`.
+**The OSD offers 32, 48, 64, 128 and 192 MB, and 32 is the default.** Every
+one of them is a size the MC can actually express, which is not the same as any
+number of megabytes. A bank is four SIMMs, and the parts that do not need the BNK
+bit give banks of 64, 16 and 4 MB, so an installable size is a sum of those
+across at most four banks: 32 is 16+16, 48 is 16+16+16, 64 is one bank, 128 is
+64+64 and 192 is 64+64+64. `rtl/sgi/sgi_memmap.sv` has the derivation. Asking
+for 32 as one 32 MB bank is what made `--ram-mb 32` fail once - the PROM probed
+a bank that could not answer and its own diagnostic said so.
 
-`sgi_memmap.sv` will build 96 (64+16+16) and 128 (64+64) as well, and they
-were booted before being taken back out. **They are not offered**, because a
-size the board cannot hold is not a choice — it is a way to get "No usable
-memory found" out of a machine that looked fine in the menu — and main
-memory's region is 64 MB.
+**192 MB costs no logic** (build 67). Main memory's region is 128 MB at window
+offset `0x0800_0000`, and `ddr3_mux` forms the window offset modulo 256 MB, so
+offsets 128-192 MB land at `0x0000_0000`-`0x03FF_FFFF`, the 64 MB below the
+frame buffer that nothing used. A burst that crosses the 128 MB line wraps with
+it. Anything on the ARM that reads guest RAM has to wrap the same way:
+`guestmem.py` does, and Main's `sgi_enet.cpp` (the Ethernet DMA) maps the whole
+window for it. 256 MB, a real Indy's maximum, would need two-subbank SIMMs and
+64 MB more than the window has free.
+
+The Memory field is `O[14:12]`: it grew into bit 14, the debug build's Video
+debug row (now `O[28]`), so saved settings 0-3 keep their meaning.
 
 Changing the size resets the machine, because the PROM sizes memory exactly
 once: `szmem` probes the banks at boot and writes the result into the MC's
@@ -466,9 +467,13 @@ configuration registers, and nothing re-reads it.
 
 ## Clocks
 
-**One PLL output, 50 MHz**, and everything runs on it: the CPU, the chipset,
-Newport, `DDRAM_CLK` and `CLK_VIDEO`. Build 44 meets it with +0.979 ns of setup
-slack. Raising it means a fit and the timing report, not an edit made
+**Two PLL outputs: `clk_sys` at 50 MHz and `clk_cpu` at 66.667 MHz.** The CPU
+alone runs on `clk_cpu`; the chipset, Newport, `DDRAM_CLK` and `CLK_VIDEO` run
+on `clk_sys`. Both come off one 400 MHz VCO (/6 and /8), so they are
+synchronous at 4:3 and `rtl/cpu/cpu_xclk.sv` crosses between them without
+synchronisers; the tightest hop is 5 ns, so it carries no logic. The release of
+2026-12-11 meets both with +0.40 ns of setup slack.
+Raising it means a fit and the timing report, not an edit made
 hopefully — and see *Video out* on why it would not buy 60 Hz. The PLL is the
 template's MegaWizard `altera_pll`; its frequency is `output_clock_frequency0`
 in `rtl/pll/pll_0002.v` (Quartus computes the counters at elaboration), with
@@ -555,7 +560,7 @@ The comment above the writer in `sgiindy.sv` is the authoritative bit map.
 ## Installing a release
 
 ```
-/media/fat/_Computer/SGIIndy_20261116.rbf   the core, in any "_" folder
+/media/fat/_Computer/SGIIndy_20261211.rbf   the core, in any "_" folder
 /media/fat/games/SGIIndy/boot.rom           the PROM: releases/boot.rom
 ```
 

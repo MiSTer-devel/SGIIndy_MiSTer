@@ -302,6 +302,24 @@ clk1x fill logic, which latches the line index at the grant rather than
 through a two-register pipeline — the hazard the N64 base's I-cache had (docs/
 21) does not exist in it.
 
+**The CPU on its own clock (branch cpu-66mhz).** The above is still true
+INSIDE the CPU: clk1x, clk2x and clk93 remain one clock. What changed is
+which clock. With `sgi_indy`'s `CPU_XCLK = 1` that clock is `clk_cpu`,
+66.667 MHz off the same PLL as the 50 MHz bus (four CPU clocks to three bus
+clocks, edges aligned every 60 ns), and the crossing is one small module
+OUTSIDE the CPU, `rtl/cpu/cpu_xclk.sv`, between `r4300_wrap`'s mem/fill port
+and `r4300_bus`: a toggle and a payload register for the request, and for the
+response every bus clock's signals registered beside a phase toggle and
+replayed for exactly one CPU clock. The two clocks are synchronous, so it is
+plain timed register-to-register logic, not KI's synchronisers and
+mailboxes, and every one-clock handshake listed above still sees one clock.
+`cpu_cop0.vhd` takes `clk_cpu_66` to keep Count at 33 MHz (99 per 200
+clocks). On the board (47a9330 against build 67, same session): IRIX 6.2
+boots in 87.7 s instead of 94.3 s, hinv reports 66 MHz, the clock keeps
+time (313 s against the host's 312.6 s), file sums match; the IRIS bench is
+exactly 1.333x on cache-resident kernels (Dhrystone 69.6 -> 92.8 DMIPS),
+0.96-1.0x on DRAM-bound ones; hardware cpu-tests 2752/3, as build 66.
+
 ## Results
 
 `make -C verilator cpuonly`: 728 runs, 0 against expectation (78 of 182

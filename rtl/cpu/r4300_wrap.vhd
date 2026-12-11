@@ -46,6 +46,11 @@ entity r4300_wrap is
       -- Sampled while `reset` is asserted; 0xBFC00000 for a PROM boot.
       boot_pc           : in  std_logic_vector(31 downto 0) := x"BFC00000";
 
+      -- '1' when `clk` is 66.667 MHz (rtl/cpu/cpu_xclk.sv), '0' at 50 MHz.
+      -- Only Count's divider looks at it (cpu_cop0.vhd): Count is 33 MHz
+      -- either way.
+      clk_cpu_66        : in  std_logic := '0';
+
       INSTRCACHEON      : in  std_logic := '0';
       DATACACHEON       : in  std_logic := '0';
 
@@ -284,6 +289,7 @@ begin
       ALECK64               => '0',
 
       irqLines              => irq_lines,
+      clk_cpu_66            => clk_cpu_66,
       cpuPaused             => '0',
 
       error_instr           => error_instr,

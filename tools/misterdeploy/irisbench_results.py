@@ -10,13 +10,13 @@ and ddr3_peek.py reads guest RAM from the ARM (main memory at 0x38000000).
     # on the board (addresses from `readelf -s irisbench.elf`: results, n_results)
     python3 ddr3_peek.py 0x3820ddf0 0x10 -o n.bin; python3 ddr3_peek.py 0x3820ddf8 0xe00 -o results.bin
     # here
-    python3 irisbench_results.py irisbench.elf results.bin [--count-hz 25000000]
+    python3 irisbench_results.py irisbench.elf results.bin [--count-hz 33000000]
 
 The DDR3 image holds each 64-bit word little-endian, the MIPS layout inside it
 is big-endian: a record's two 32-bit fields share one word, the first in the
 high half. Names come from the ELF's .rodata through the record's `bench`
-pointer. Rates are per second of CP0 Count at --count-hz (this core: 25 MHz,
-PClock/2; the harness assumed 100 MHz when it had no host clock, so its own
+pointer. Rates are per second of CP0 Count at --count-hz (this core: 33 MHz from build 65,
+25 MHz = PClock/2 before it; the harness assumed 100 MHz when it had no host clock, so its own
 printed rates would be 4x high).
 """
 import argparse
@@ -73,7 +73,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("elf")
     ap.add_argument("results_bin")
-    ap.add_argument("--count-hz", type=float, default=25e6)
+    ap.add_argument("--count-hz", type=float, default=33e6)
     ap.add_argument("--max", type=int, default=56)
     a = ap.parse_args()
     secs = load_elf_sections(a.elf)

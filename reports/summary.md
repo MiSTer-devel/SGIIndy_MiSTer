@@ -6,8 +6,8 @@ tables; the full reports stay in `output_files/`.
 
 | | |
 |---|---|
-| bitstream | `sgiindy.rbf`, 4501068 bytes, md5 `a0b002516a6db0e56a0e1e3a869f2c27` |
-| built | 2026-11-16 16:00 |
+| bitstream | `sgiindy.rbf`, 4514312 bytes, md5 `a7834da09b47c781a5f07e1072041fcc` |
+| built | 2026-12-11 08:04 |
 | fitter seed | 3 |
 | Quartus | 17.0.2 Build 602 07/19/2017 SJ Lite Edition |
 | device | 5CSEBA6U23I7 (Cyclone V) |
@@ -16,11 +16,11 @@ tables; the full reports stay in `output_files/`.
 
 | resource | used |
 |---|---|
-| Logic utilization (in ALMs) | 36,627 / 41,910 ( 87 % ) |
-| Total registers | 42190 |
+| Logic utilization (in ALMs) | 36,984 / 41,910 ( 88 % ) |
+| Total registers | 43680 |
 | Total block memory bits | 4,133,777 / 5,662,720 ( 73 % ) |
 | Total RAM Blocks | 533 / 553 ( 96 % ) |
-| Total DSP Blocks | 61 / 112 ( 54 % ) |
+| Total DSP Blocks | 57 / 112 ( 51 % ) |
 | Total PLLs | 3 / 6 ( 50 % ) |
 | Total pins | 145 / 314 ( 46 % ) |
 
@@ -31,13 +31,14 @@ must be positive; a negative one is a failed timing check.
 
 | clock | setup | hold | recovery | removal | min pulse width |
 |---|---:|---:|---:|---:|---:|
-| HDMI pixel clock | 0.196 | 0.257 | 3.322 | 1.107 | 1.933 |
-| core clock (clk_sys, 50 MHz) | 0.393 | 0.244 | 9.068 | 0.690 | 8.562 |
-| SPI (HPS link) | 3.353 | 0.296 |  |  | 4.257 |
-| HPS bridge clock | 4.201 | 0.415 | 6.799 | 1.654 | 3.589 |
-| FPGA_CLK1_50 | 8.243 | 0.304 | 16.751 | 1.118 | 9.209 |
-| FPGA_CLK2_50 | 10.273 | 0.419 |  |  | 9.219 |
-| audio clock | 14.072 | 0.316 |  |  | 18.901 |
+| HDMI pixel clock | 0.396 | 0.240 | 3.675 | 0.928 | 1.928 |
+| CPU clock (clk_cpu, 66.7 MHz) | 0.400 | 0.194 |  |  | 6.074 |
+| core clock (clk_sys, 50 MHz) | 0.403 | 0.245 | 9.096 | 0.695 | 8.563 |
+| HPS bridge clock | 3.407 | 0.411 | 6.225 | 1.616 | 3.600 |
+| SPI (HPS link) | 5.032 | 0.462 |  |  | 4.208 |
+| FPGA_CLK1_50 | 7.254 | 0.303 | 15.780 | 1.059 | 9.213 |
+| FPGA_CLK2_50 | 12.172 | 0.417 |  |  | 9.203 |
+| audio clock | 14.857 | 0.251 |  |  | 18.898 |
 
 **Timing met in every check.**
 
@@ -49,20 +50,21 @@ HPS bridges.
 
 | block | instance | ALMs | registers | M10K | DSP |
 |---|---|---:|---:|---:|---:|
-| **the whole machine** | `u_core` | 25045.0 | 26246 | 433 | 30 |
-| eeprom_93c56 | `u_eeprom` | 101.5 | 112 | 1 | 0 |
-| i8042 | `u_kbd` | 199.8 | 142 | 1 | 0 |
-| l2_cache | `u_l2` | 399.2 | 498 | 136 | 0 |
-| newport | `u_newport` | 5571.9 | 5656 | 202 | 8 |
-| r4300_bus | `u_bus` | 137.9 | 412 | 0 | 0 |
-| r4300_wrap | `u_cpu` | 9337.5 | 9337 | 33 | 18 |
-| ram_arb | `u_ram_arb` | 281.0 | 238 | 2 | 0 |
-| sgi_ds1386 | `u_rtc` | 208.5 | 233 | 8 | 0 |
-| sgi_hpc3 | `u_hpc3` | 2087.6 | 2388 | 2 | 4 |
-| sgi_ioc | `u_ioc` | 368.4 | 491 | 0 | 0 |
-| sgi_mc | `u_mc` | 1456.4 | 1715 | 0 | 0 |
-| sgi_memmap | `u_memmap` | 152.3 | 24 | 0 | 0 |
-| sgi_memmap | `u_memmap_dma` | 185.5 | 25 | 0 | 0 |
-| sgi_scc | `u_scc` | 424.2 | 816 | 0 | 0 |
-| sgi_scsi | `u_scsi0` | 3417.9 | 3040 | 48 | 0 |
+| **the whole machine** | `u_core` | 25396.1 | 27632 | 433 | 26 |
+| cpu_xclk | `g_xclk.u_xclk` | 66.6 | 578 | 0 | 0 |
+| eeprom_93c56 | `u_eeprom` | 102.2 | 110 | 1 | 0 |
+| i8042 | `u_kbd` | 210.5 | 139 | 1 | 0 |
+| l2_cache | `u_l2` | 371.1 | 503 | 136 | 0 |
+| newport | `u_newport` | 5527.6 | 5693 | 202 | 8 |
+| r4300_bus | `u_bus` | 111.7 | 345 | 0 | 0 |
+| r4300_wrap | `u_cpu` | 9352.5 | 9600 | 33 | 12 |
+| ram_arb | `u_ram_arb` | 285.0 | 243 | 2 | 0 |
+| sgi_ds1386 | `u_rtc` | 523.7 | 627 | 8 | 2 |
+| sgi_hpc3 | `u_hpc3` | 2071.9 | 2401 | 2 | 4 |
+| sgi_ioc | `u_ioc` | 361.1 | 500 | 0 | 0 |
+| sgi_mc | `u_mc` | 1492.3 | 1756 | 0 | 0 |
+| sgi_memmap | `u_memmap` | 161.6 | 27 | 0 | 0 |
+| sgi_memmap | `u_memmap_dma` | 180.1 | 24 | 0 | 0 |
+| sgi_scc | `u_scc` | 427.8 | 816 | 0 | 0 |
+| sgi_scsi | `u_scsi0` | 3466.3 | 3054 | 48 | 0 |
 

@@ -53,6 +53,8 @@ entity cpu_cop0 is
       -- SGI: one interrupt vector, Cause.IP[6:2], in place of upstream's two
       -- separate N64 lines. See where it is assigned, below.
       irqLines                : in  std_logic_vector(4 downto 0);
+      -- SGI: '1' when clk93 is 66.667 MHz; selects Count's divider below.
+      clk_cpu_66              : in  std_logic := '0';
       irqTrigger              : out std_logic;
       decode_irq              : in  std_logic;
 
@@ -261,10 +263,47 @@ architecture arch of cpu_cop0 is
    signal COP0_6_WIRED                    : unsigned(5 downto 0)  := (others => '0');
    signal COP0_8_BADVIRTUALADDRESS        : unsigned(63 downto 0) := (others => '0');
    signal COP0_9_COUNT                    : unsigned(32 downto 0) := (others => '0');
+   -- SGI: COUNT RUNS AT 33 MHz, NOT AT HALF THE 50 MHz CLOCK. IRIX 6.x times
+   -- Count against the 8254 and rounds the rate to its table of real Indy
+   -- speeds (IRIX 6.2: 0x881ABBE0), whose lowest entry is 33,000,000 - no
+   -- Indy shipped below 100 MHz. Half of 50 MHz, 25,000,000, came out as
+   -- "66 MHZ" in hinv, and the kernel then timed everything with 33 M ticks
+   -- a second: its clock ran at 0.76x (95 s of `date` per 125 s, build 63).
+   -- Adding 33 every clock and carrying at 50 makes Count tick 33,000,000
+   -- times a second, the table's entry, so the PROM's cpufreq, IRIX 5.3 and
+   -- IRIX 6.x all see one 66 MHz machine with a clock that keeps time.
+   -- COP0_9_COUNT keeps its 33-bit shape (Count = bits 32:1) and steps by 2,
+   -- so every reader is unchanged.
+   --
+   -- With the pipeline on its own 66.667 MHz clock (clk_cpu_66 = '1',
+   -- rtl/cpu/cpu_xclk.sv) the same 33,000,000 a second is 99 per 200 clocks.
+   -- Half the clock would be 33.33 MHz, which IRIX would still round to the
+   -- table's 33 M and then keep time 1 % fast.
+   constant COUNT_STEP_50                 : natural := 33;
+   constant COUNT_DIV_50                  : natural := 50;
+   constant COUNT_STEP_66                 : natural := 99;
+   constant COUNT_DIV_66                  : natural := 200;
+   signal count_frac                      : unsigned(7 downto 0) := (others => '0');
+   signal count_wrap                      : unsigned(7 downto 0);   -- DIV - STEP
+   signal count_step                      : unsigned(7 downto 0);
+   signal compare_m1                      : unsigned(31 downto 0) := (others => '1');  -- Compare - 1
    signal COP0_10_ENTRYHI_addressSpaceID  : unsigned(7 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_virtualAddress  : unsigned(26 downto 0) := (others => '0'); 
    signal COP0_10_ENTRYHI_region          : unsigned(1 downto 0) := (others => '0'); 
    signal COP0_11_COMPARE                 : unsigned(31 downto 0) := (others => '0');  
+   -- SGI: THE EXCEPTION ADDRESS IS CAPTURED ONE CLOCK LATE. excAddr is
+   -- calcMemAddr or value1 - the forwarding mux and the 64-bit address adder
+   -- of the execute stage - and from there it fanned straight into the 64-bit
+   -- BadVAddr, EntryHi, Context and XContext registers: 15 levels of logic,
+   -- 6.5 ns short of a 10 ns clock in build 54's fit (docs/design/cpu-100mhz.md,
+   -- step 0). So the address and its write strobe are registered here and
+   -- the four registers are written on the next clock. Nothing can read them
+   -- that soon: the handler's first instruction is fetched after the
+   -- exception clock and reaches execute two clocks later at the earliest,
+   -- the pipeline is flushed so no mtc0/tlbr of the faulting program lands
+   -- in between, and a second exception cannot be taken the next clock.
+   signal excAddr_q                       : unsigned(63 downto 0) := (others => '0');
+   signal excAddrWE_q                     : std_logic := '0';
    signal COP0_12_SR_interruptEnable      : std_logic := '0';
    signal COP0_12_SR_exceptionLevel       : std_logic := '0';
    signal COP0_12_SR_errorLevel           : std_logic := '0';
@@ -544,6 +583,12 @@ architecture arch of cpu_cop0 is
    signal ss_in  : t_ssarray := (others => (others => '0'));  
 
 begin 
+
+   -- SGI: Count's divider, per clock rate; see COUNT_STEP_50.
+   count_wrap <= to_unsigned(COUNT_DIV_66 - COUNT_STEP_66, 8) when (clk_cpu_66 = '1') else
+                 to_unsigned(COUNT_DIV_50 - COUNT_STEP_50, 8);
+   count_step <= to_unsigned(COUNT_STEP_66, 8) when (clk_cpu_66 = '1') else
+                 to_unsigned(COUNT_STEP_50, 8);
 
    COP0_enable   <= COP0_12_SR_enable_cop0;   -- SGI
    COP1_enable   <= COP0_12_SR_enable_cop1;
@@ -856,11 +901,13 @@ begin
             COP0_5_PAGEMASK                 <= (others => '0');
             COP0_6_WIRED                    <= ss_in(6)(5 downto 0); -- (others => '0');
             COP0_8_BADVIRTUALADDRESS        <= (others => '0');
+            excAddrWE_q                     <= '0';   -- SGI
             COP0_9_COUNT                    <= ss_in(9)(31 downto 0) & '0'; -- (others => '0');
             COP0_10_ENTRYHI_addressSpaceID  <= (others => '0'); 
             COP0_10_ENTRYHI_virtualAddress  <= (others => '0'); 
             COP0_10_ENTRYHI_region          <= (others => '0'); 
             COP0_11_COMPARE                 <= ss_in(11)(31 downto 0); -- (others => '0');
+            compare_m1                      <= ss_in(11)(31 downto 0) - 1;
             COP0_12_SR_interruptEnable      <= ss_in(12)(0);           -- '0';
             COP0_12_SR_exceptionLevel       <= ss_in(12)(1);           -- '0';
             COP0_12_SR_errorLevel           <= ss_in(12)(2);           -- '1';
@@ -960,7 +1007,20 @@ begin
 
             -- count
             if (cop0Written9 = 0) then
-               COP0_9_COUNT <= COP0_9_COUNT + 1;
+               if (count_frac >= count_wrap) then
+                  count_frac   <= count_frac - count_wrap;
+                  COP0_9_COUNT <= COP0_9_COUNT + 2;
+                  -- IP7 in the clock Count steps onto Compare, not one later:
+                  -- a Count value can last a single clock now, and software
+                  -- that reads Cause and then Count (cpu-tests
+                  -- cp0/compare_sets_ip7) must not see Count past Compare
+                  -- with IP7 still clear.
+                  if (COP0_9_COUNT(32 downto 1) = compare_m1) then
+                     COP0_13_CAUSE_interruptPending(7) <= '1';
+                  end if;
+               else
+                  count_frac   <= count_frac + count_step;
+               end if;
                if (COP0_9_COUNT(32 downto 1) = COP0_11_COMPARE) then
                   COP0_13_CAUSE_interruptPending(7) <= '1';
                end if;
@@ -1130,6 +1190,7 @@ begin
                            
                         when 11 =>
                            COP0_11_COMPARE   <= writeValue(31 downto 0);
+                           compare_m1        <= writeValue(31 downto 0) - 1;
                            COP0_13_CAUSE_interruptPending(7) <= '0';
                         
                         when 12 =>
@@ -1344,9 +1405,13 @@ begin
                excAddr   := TLB_Instr_fetchAddrIn; 
             end if;
 
-            if (excAddrWE = '1') then
+            -- SGI: registered here, written on the next clock. See excAddr_q.
+            excAddr_q   <= excAddr;
+            excAddrWE_q <= excAddrWE;
 
-               COP0_4_CONTEXT_BADVPN          <= excAddr(31 downto 13);
+            if (excAddrWE_q = '1') then
+
+               COP0_4_CONTEXT_BADVPN          <= excAddr_q(31 downto 13);
 
                if (ADDR32_ONLY) then
                   -- See the generic. The upper half is a sign-extension of
@@ -1355,20 +1420,20 @@ begin
                   -- EntryHi's VPN2 is bits 31 downto 13 in 32-bit mode; the
                   -- bits above it are the 64-bit extension and read zero.
                   -- XContext is not written at all.
-                  COP0_8_BADVIRTUALADDRESS(63 downto 32) <= (others => excAddr(31));
-                  COP0_8_BADVIRTUALADDRESS(31 downto 0)  <= excAddr(31 downto 0);
+                  COP0_8_BADVIRTUALADDRESS(63 downto 32) <= (others => excAddr_q(31));
+                  COP0_8_BADVIRTUALADDRESS(31 downto 0)  <= excAddr_q(31 downto 0);
 
                   COP0_10_ENTRYHI_virtualAddress(26 downto 19) <= (others => '0');
-                  COP0_10_ENTRYHI_virtualAddress(18 downto 0)  <= excAddr(31 downto 13);
+                  COP0_10_ENTRYHI_virtualAddress(18 downto 0)  <= excAddr_q(31 downto 13);
                   COP0_10_ENTRYHI_region                       <= (others => '0');
                else
-                  COP0_8_BADVIRTUALADDRESS       <= excAddr;
+                  COP0_8_BADVIRTUALADDRESS       <= excAddr_q;
 
-                  COP0_10_ENTRYHI_virtualAddress <= excAddr(39 downto 13);
-                  COP0_10_ENTRYHI_region         <= excAddr(63 downto 62);
+                  COP0_10_ENTRYHI_virtualAddress <= excAddr_q(39 downto 13);
+                  COP0_10_ENTRYHI_region         <= excAddr_q(63 downto 62);
 
-                  COP0_20_XCONTEXT_Region        <= excAddr(63 downto 62);
-                  COP0_20_XCONTEXT_BadVPN        <= excAddr(39 downto 13);
+                  COP0_20_XCONTEXT_Region        <= excAddr_q(63 downto 62);
+                  COP0_20_XCONTEXT_BadVPN        <= excAddr_q(39 downto 13);
                end if;
             end if;
             

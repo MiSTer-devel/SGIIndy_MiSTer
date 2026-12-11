@@ -174,6 +174,32 @@ initial begin
     expect_reg("T7 year",    10, 8'h83);
     expect_reg("T7 minutes",  2, 8'h59);
 
+    // T8: Main's per-minute resend of the same time does not move the
+    // seconds edge. Load 10:20:30, run 0.6 s, resend 10:20:30 (the host's
+    // whole second): the clock must still change to :31 0.4 s later, not 1 s
+    // after the resend. A resend one second ahead is ignored the same way.
+    host_send(8'h30, 8'h20, 8'h10, 8'h05, 8'h06, 8'h26, 8'd5);
+    repeat (2) @(posedge clk);
+    expect_reg("T8 loaded",   1, 8'h30);
+    run_cs(60);
+    host_send(8'h30, 8'h20, 8'h10, 8'h05, 8'h06, 8'h26, 8'd5);
+    run_cs(45);
+    expect_reg("T8 phase kept",   1, 8'h31);
+    expect_reg("T8 hundredths",   0, 8'h05);
+    host_send(8'h32, 8'h20, 8'h10, 8'h05, 8'h06, 8'h26, 8'd5);
+    repeat (2) @(posedge clk);
+    expect_reg("T8 +1 s ignored", 1, 8'h31);
+
+    // T9: a host time three seconds or more away is a real change and loads.
+    host_send(8'h35, 8'h20, 8'h10, 8'h05, 8'h06, 8'h26, 8'd5);
+    repeat (2) @(posedge clk);
+    expect_reg("T9 seconds",  1, 8'h35);
+    expect_reg("T9 hundredths", 0, 8'h00);
+    // and another date loads even at the same time of day
+    host_send(8'h35, 8'h20, 8'h10, 8'h06, 8'h06, 8'h26, 8'd6);
+    repeat (2) @(posedge clk);
+    expect_reg("T9 date",     8, 8'h06);
+
     if (errors == 0) $display("tb_ds1386: PASS");
     else             $display("tb_ds1386: %0d FAILED", errors);
     $finish;

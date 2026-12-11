@@ -108,6 +108,8 @@ def main():
                     help="%s" % "IRIX's kernel: extract it from the system disk image with tools/misterdeploy/efsread.py IMAGE get /unix unix.ecoff")
     ap.add_argument("--so", default=os.environ.get("SO_LOCATIONS", ""))
     ap.add_argument("--top", type=int, default=25)
+    ap.add_argument("--cpu-mhz", type=float, default=50.0,
+                    help="the CPU's own clock, for its counters (66.667 with CPU_XCLK)")
     ap.add_argument("--series", type=float, default=0.0,
                     help="print a time series in buckets of this many seconds")
     a = ap.parse_args()
@@ -242,6 +244,7 @@ def main():
     if (end and start and len(start) >= 36 and ((start[1] >> 48) & 0xFFFF) == 0xBEC0
             and ((start[1] >> 40) & 0xFF) >= 10):
         import perfdiff
+        perfdiff.CPU_HZ = a.cpu_mhz * 1e6
         ver = (start[1] >> 40) & 0xFF
         last = (41 if (len(start) >= 41 and ver >= 12)
                 else 37 if (len(start) >= 37 and ver >= 11) else 36)

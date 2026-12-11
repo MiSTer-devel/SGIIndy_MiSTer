@@ -124,7 +124,7 @@ localparam CONF_STR = {
 	// this picks another PROM for one session only. See PROM DOWNLOAD below.
 	"F0,ROMBIN,Load ROM;",
 	"-;",
-	"O[13:12],Memory,32MB,48MB,64MB,128MB;",
+	"O[14:12],Memory,32MB,48MB,64MB,128MB,192MB;",
 	// THE NETWORK INTERFACE (docs/design/ethernet-plan.md) - which of the
 	// MiSTer's interfaces the Indy's ec0 is wired to. Main_MiSTer's sgi_enet
 	// reads these bits itself and reopens the link at once, so the row acts
@@ -168,7 +168,7 @@ localparam CONF_STR = {
 	// frame buffer's own colour index as grey with CMAP taken out of the path,
 	// and serves index 0x80 for a line-cache miss instead of black - so the
 	// three cases finally look different from each other.
-	"P9O[14],Video debug,Off,Raw index;",
+	"P9O[28],Video debug,Off,Raw index;",
 	// THE OTHER BRING-UP INSTRUMENT. With the graphics board unfitted the
 	// machine demonstrably runs - main memory carries szmem's walking-bit
 	// patterns - and the ARM's /dev/ttyS1 has counted rx:0 bytes, ever. So the
@@ -337,12 +337,17 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1), .VDNUM(VDNUM)) hps_io
 
 ///////////////////////////   CLOCKS   ///////////////////////////
 
-wire clk_sys, pll_locked;
+// clk_cpu is the CPU's own clock, 66.667 MHz off the same 400 MHz VCO as
+// clk_sys (/6 against /8): four CPU clocks to three system clocks, edges
+// aligned every 60 ns, every path between the two timed by Quartus as one
+// synchronous design. rtl/cpu/cpu_xclk.sv is the CPU's port across.
+wire clk_sys, clk_cpu, pll_locked;
 pll pll
 (
 	.refclk(CLK_50M),
 	.rst(0),
 	.outclk_0(clk_sys),
+	.outclk_1(clk_cpu),
 	.locked(pll_locked)
 );
 
@@ -383,10 +388,21 @@ end
 //
 // 32 MB IS FIRST, SO IT IS THE DEFAULT: the OSD standard lists the smallest
 // size that runs the usual OS first. IRIX 5.3 runs in 32; IRIX 6.5 wants more.
-wire [1:0] mem_sel = cfg[13:12];
-wire [31:0] mem_mb = (mem_sel == 2'd1) ? 32'd48
-                   : (mem_sel == 2'd2) ? 32'd64
-                   : (mem_sel == 2'd3) ? 32'd128
+// 192 MB IS 64 + 64 + 64 (build 67), three banks the way 48 is three banks of
+// 16. Main memory's DDR3 region is 128 MB at window offset 0x08000000, and
+// ddr3_mux's address is the window offset modulo 256 MB, so the third bank,
+// offsets 128-192 MB, lands at 0x00000000-0x03FFFFFF - the 64 MB below the
+// frame buffer that nothing used. Nothing moved and no mux logic changed.
+// Main's sgi_enet, which reads and writes guest RAM for the Ethernet DMA,
+// maps the whole window and wraps the same way (Main_MiSTer sgi-indy).
+// THE FIELD GREW INTO BIT 14 so saved settings keep their meaning: 0-3 are
+// 32/48/64/128 as before, and bit 14 was the debug build's "Video debug",
+// which moved to bit 28.
+wire [2:0] mem_sel = cfg[14:12];
+wire [31:0] mem_mb = (mem_sel == 3'd1) ? 32'd48
+                   : (mem_sel == 3'd2) ? 32'd64
+                   : (mem_sel == 3'd3) ? 32'd128
+                   : (mem_sel == 3'd4) ? 32'd192
                    :                     32'd32;
 
 //////////////////////////   RESET   /////////////////////////////
@@ -616,9 +632,10 @@ wire [63:0] vdma_bcn [4];   // VDMA / Newport pixel-DMA diagnostics (docs/design
 wire [63:0] perf_bcn [13];  // CPU performance counters (docs/design/cpu-speed-tlb-icache.md; w9 build 37; w10 ver 13; w11 ver 16)
 wire [63:0] audio_bcn [3];  // HAL2 and the PBUS DMA engine (docs/design/audio.md; ver 15)
 
-sgi_indy u_core
+sgi_indy #(.CPU_XCLK(1)) u_core
 (
 	.clk              (clk_sys),
+	.clk_cpu          (clk_cpu),
 	.ce               (1'b1),
 	.reset            (reset),
 	.sclk             (sclk),
@@ -631,7 +648,7 @@ sgi_indy u_core
 	.dcache_en        (~cfg[11]),
 
 	.mem_mb           (mem_mb),
-	.dbg_raw_index    (cfg[14]),
+	.dbg_raw_index    (cfg[28]),
 
 	.audio_en         (~cfg[18]),
 	.audio_l          (hal2_l),
@@ -849,7 +866,7 @@ fb_linecache #(.TRACK_ZERO(1'b0)) u_linecache
 	.fetching (),
 	.urgent   (lc_urgent),
 	.dbg_skips (),
-	.dbg_miss_mark (cfg[14])
+	.dbg_miss_mark (cfg[28])
 );
 
 // While it fetches a line the display needs both plane sets, and ddr3_mux
@@ -1100,6 +1117,34 @@ reg         bcn_req;
 reg  [31:0] bcn_addr;
 reg  [63:0] bcn_wdata;
 
+// THE CPU'S WORDS ARE PICKED IN THE CPU'S CLOCK. int_bcn[1] and perf_bcn
+// 0-8 and 10 are registers on clk_cpu (sgi_indy CPU_XCLK), and the tightest
+// clk_cpu -> clk_sys edge pair is 5 ns: enough for one register-to-register
+// hop, not for the 49-way mux below (the first fit missed by 0.32 ns). So
+// the CPU-side mux runs on clk_cpu off a copy of bcn_idx, and bcn_src takes
+// its result through one clk_sys register. bcn_idx moves once per 64 clocks
+// (bcn_div), so the copy has long settled when its word is written.
+reg  [5:0]  bcn_idx_c;
+reg  [63:0] bcn_cpu_c, bcn_cpu_s;
+always @(posedge clk_cpu) begin
+	bcn_idx_c <= bcn_idx;
+	case (bcn_idx_c)
+		6'd10:   bcn_cpu_c <= int_bcn[1];
+		6'd21:   bcn_cpu_c <= perf_bcn[0];
+		6'd22:   bcn_cpu_c <= perf_bcn[1];
+		6'd23:   bcn_cpu_c <= perf_bcn[2];
+		6'd24:   bcn_cpu_c <= perf_bcn[3];
+		6'd25:   bcn_cpu_c <= perf_bcn[4];
+		6'd26:   bcn_cpu_c <= perf_bcn[5];
+		6'd27:   bcn_cpu_c <= perf_bcn[6];
+		6'd28:   bcn_cpu_c <= perf_bcn[7];
+		6'd35:   bcn_cpu_c <= perf_bcn[8];
+		6'd40:   bcn_cpu_c <= perf_bcn[10];
+		default: bcn_cpu_c <= 64'h0;
+	endcase
+end
+always @(posedge clk_sys) bcn_cpu_s <= bcn_cpu_c;
+
 wire [63:0] bcn_src [BCN_WORDS];
 assign bcn_src[0] = { 16'hBEC0, 8'h11, 8'h00, bcn_beat };
 assign bcn_src[1] = scsi_bcn[0];
@@ -1111,7 +1156,7 @@ assign bcn_src[6] = scsi_bcn[5];
 assign bcn_src[7] = scsi_bcn[6];
 assign bcn_src[8] = hpc3_dma_bcn;
 assign bcn_src[9] = int_bcn[0];
-assign bcn_src[10] = int_bcn[1];
+assign bcn_src[10] = bcn_cpu_s;   // int_bcn[1], see bcn_cpu_c
 assign bcn_src[11] = vdma_bcn[0];
 assign bcn_src[12] = vdma_bcn[1];
 assign bcn_src[13] = vdma_bcn[2];
@@ -1122,26 +1167,26 @@ assign bcn_src[17] = scsi_stat[1];
 assign bcn_src[18] = scsi_stat[2];
 assign bcn_src[19] = scsi_stat[3];
 assign bcn_src[20] = scsi_stat[4];
-assign bcn_src[21] = perf_bcn[0];
-assign bcn_src[22] = perf_bcn[1];
-assign bcn_src[23] = perf_bcn[2];
-assign bcn_src[24] = perf_bcn[3];
-assign bcn_src[25] = perf_bcn[4];
-assign bcn_src[26] = perf_bcn[5];
-assign bcn_src[27] = perf_bcn[6];
-assign bcn_src[28] = perf_bcn[7];
+assign bcn_src[21] = bcn_cpu_s;   // perf_bcn[0]
+assign bcn_src[22] = bcn_cpu_s;   // perf_bcn[1]
+assign bcn_src[23] = bcn_cpu_s;   // perf_bcn[2]
+assign bcn_src[24] = bcn_cpu_s;   // perf_bcn[3]
+assign bcn_src[25] = bcn_cpu_s;   // perf_bcn[4]
+assign bcn_src[26] = bcn_cpu_s;   // perf_bcn[5]
+assign bcn_src[27] = bcn_cpu_s;   // perf_bcn[6]
+assign bcn_src[28] = bcn_cpu_s;   // perf_bcn[7]
 assign bcn_src[29] = { mx_c_fbr[37:6], mx_c_ram[37:6] };
 assign bcn_src[30] = { mx_c_fbw[37:6], mx_c_oth[37:6] };
 assign bcn_src[31] = { mx_q_ram[37:6], mx_q_fbw[37:6] };
 assign bcn_src[32] = { mx_n_ram,       mx_n_fbw };
 assign bcn_src[33] = { mx_c_lat[37:6], mx_n_rd };
 assign bcn_src[34] = { mx_c_bsy[37:6], mx_n_fbr };
-assign bcn_src[35] = perf_bcn[8];
+assign bcn_src[35] = bcn_cpu_s;   // perf_bcn[8]
 assign bcn_src[36] = mx_rdlat[0];
 assign bcn_src[37] = mx_rdlat[1];
 assign bcn_src[38] = mx_rdlat[2];
 assign bcn_src[39] = perf_bcn[9];
-assign bcn_src[40] = perf_bcn[10];
+assign bcn_src[40] = bcn_cpu_s;   // perf_bcn[10]
 assign bcn_src[41] = scsi_stat[5];
 assign bcn_src[42] = scsi_stat[6];
 assign bcn_src[43] = audio_bcn[0];

@@ -17,8 +17,8 @@
 #
 #   gfx=none|fitted      O[10]     Display: Serial console | Graphics
 #   cache=on|off         O[11]     primary caches
-#   mem=32|48|64|128     O[13:12]  memory size
-#   viddbg=off|raw       O[14]     show the frame buffer index, no palette
+#   mem=32|48|64|128|192 O[14:12]  memory size
+#   viddbg=off|raw       O[28]     show the frame buffer index, no palette (was O[14])
 #   uartdbg=off|sys|ser  O[16:15]  0x55 test pattern from clk_sys or sclk
 #   (O[17] was scsicache=on|off, the SCSI block cache; reserved since build 52)
 #   audio=on|off         O[18]     HAL2 and the sample path (docs/design/audio.md); off =
@@ -56,8 +56,8 @@ import sys
 FIELDS = {                       # name: (low bit, width, {value: code})
     "gfx":     (10, 1, {"fitted": 0, "none": 1}),
     "cache":   (11, 1, {"on": 0, "off": 1}),
-    "mem":     (12, 2, {"32": 0, "48": 1, "64": 2, "128": 3}),
-    "viddbg":  (14, 1, {"off": 0, "raw": 1}),
+    "mem":     (12, 3, {"32": 0, "48": 1, "64": 2, "128": 3, "192": 4}),
+    "viddbg":  (28, 1, {"off": 0, "raw": 1}),
     "uartdbg": (15, 2, {"off": 0, "sys": 1, "ser": 2}),
     "audio":   (18, 1, {"on": 0, "off": 1}),
     # No OSD entry: the WD33C93B's DATA IN look-ahead, an instrument.

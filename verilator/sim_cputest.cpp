@@ -208,6 +208,7 @@ struct Options {
     bool        ipf = true;       // ram_arb's instruction prefetch buffer
     bool        dpf = true;       // ...and its data buffer
     bool        l2  = true;       // the second-level cache (build 56)
+    bool        xclk = false;     // CPU on clk_cpu at 4/3 of clk (cputest_xclk build)
     std::string wav;
     uint32_t    wav_rate = 44100;
     // Which cpu_error bits abort the run. See kErrorNames: only the two that
@@ -336,6 +337,9 @@ static void usage()
         "  --no-ipf          ram_arb's instruction prefetch buffer off (build 46)\n"
         "  --no-l2           the second-level cache off (build 56)\n"
         "  --no-dpf          ...and its data buffer (build 47)\n"
+        "  --xclk            drive clk_cpu at 4/3 of clk, phase-locked, the\n"
+        "                    board's 66.7/50 MHz (needs the cputest_xclk build;\n"
+        "                    the default build ignores clk_cpu)\n"
         "  --audio           fit the audio (HAL2 reports itself present); the\n"
         "                    PROM then plays its startup tune\n"
         "  --wav FILE        implies --audio: write the DAC's output as a 16-bit\n"
@@ -441,6 +445,7 @@ int main(int argc, char **argv)
         else if (a == "--no-ipf")     opt.ipf = false;
         else if (a == "--no-dpf")     opt.dpf = false;
         else if (a == "--no-l2")      opt.l2 = false;
+        else if (a == "--xclk")       opt.xclk = true;
         else if (a == "--wav")        { opt.audio = true; opt.wav = next("--wav"); }
         else if (a == "--wav-rate")   opt.wav_rate = strtoul(next("--wav-rate"), nullptr, 0);
         else if (a == "--watch")       opt.watch.push_back(
@@ -591,6 +596,7 @@ int main(int argc, char **argv)
     top->ps2_key     = 0;
     top->ps2_mouse   = 0;
     top->clk         = 0;
+    top->clk_cpu     = 0;
 
     // ---- run ----
     std::string console;
@@ -683,7 +689,20 @@ int main(int argc, char **argv)
     // nonsense. See verilator/sim_video_cap.h.
     VideoCapture vidcap;
 
-    auto tick = [&](int v) { top->clk = v; top->eval(); };
+    // --xclk: time in 2.5 ns units, clk's half period 4 of them (50 MHz),
+    // clk_cpu's 3 (66.7 MHz); rising edges coincide every 24 (60 ns), as
+    // they do out of the board's PLL. `cycle` and everything the loop
+    // samples stay in clk's terms. Without it clk_cpu simply follows clk.
+    uint64_t tu = 0;
+    auto tick = [&](int v) {
+        if (!opt.xclk) { top->clk = v; top->clk_cpu = v; top->eval(); return; }
+        do {
+            tu++;
+            top->clk     = (tu % 8) < 4;
+            top->clk_cpu = (tu % 6) < 3;
+            top->eval();
+        } while (top->clk != v);
+    };
 
     // --wav: the DAC sampled at a fixed rate of the machine's audio clock,
     // which sim_top runs at 5 MHz (AUDIO_CLK_HZ). Sampling at the rate HAL2's
