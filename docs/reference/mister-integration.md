@@ -7,31 +7,26 @@ the SCSI images, the keyboard, the mouse and the clock, the SCC on the board's
 UART, and VC2's raster to the scaler. This is how each of those is wired, and
 why.
 
-The current release is `releases/SGIIndy_20261116.rbf` (build 63, dated
-261116) with `releases/boot.rom`: a 128 KB second-level cache in block RAM
-(docs/design/cache-fill-latency.md sections 9-10), Ethernet (`ec0` on the
-MiSTer's network) and disk writes buffered by Main_MiSTer in place of the
-FPGA's SCSI block cache, IRIX 6 soft power-off (build 60), and the IRIX 6.5.22
-fixes of builds 61-63: kernel fetches from KSEG2 with Status.KX set, HAL2's
-AES read-back and parked clock generators, LUN 1-7 answering "no device", and
-a one-track data TOC from the CD-ROM. Ethernet and the write buffer need a
-Main_MiSTer with the SGI Indy support (`support/sgi`).
-It was built with Quartus Prime Lite 17.0.2 **on the Linux build machine
-(m900)** at fitter seed 3: 36,627 of 41,910 ALMs (87 %), and timing met in
-every check - worst setup slack +0.196 ns. `SEED=3 BUILD_DATE=261116 bash
-scripts/build.sh` on that machine rebuilds it; Quartus on Windows places the
-same inputs differently, so a bitstream is only bit-identical on the machine
-that built it. The earlier releases `SGIIndy_20260928.rbf` (build 50, seed 5,
-m900), `SGIIndy_20260927.rbf` (build 48, seed 5, m900) and
-`SGIIndy_20260918.rbf` (build 44, seed 1, built on Windows) stay in
-`releases/` beside it; the interim builds of this branch (SGIIndy_20261023,
-_20261025, _20261028 and _20261029) were folded into it. `scripts/build.sh` writes that report into `reports/` after every
+The current release is `releases/SGIIndy_20261211.rbf` (dated 261211): the CPU
+on its own 66.7 MHz clock (`rtl/cpu/cpu_xclk.sv`, see *Clocks*), `Count` at
+33 MHz so IRIX 6 keeps time, and a 192 MB memory setting. It keeps build 63's
+128 KB second-level cache, Ethernet and disk writes buffered by Main_MiSTer,
+which need a Main_MiSTer with the SGI Indy support (`support/sgi`); Ethernet
+at 192 MB needs the newer one that maps all of guest RAM.
+It was built with Quartus Prime Lite 17.0.2 **on Windows** at the project's
+fitter seed 3: 36,984 of 41,910 ALMs (88 %), and timing met in every check -
+worst setup slack +0.396 ns. `BUILD_DATE=261211 bash scripts/build.sh` is how
+it was built; Quartus on Linux places the same inputs differently. The earlier
+releases `SGIIndy_20261116.rbf` (build 63, seed 3, built on the Linux build
+machine m900), `SGIIndy_20260928.rbf` (build 50, seed 5, m900),
+`SGIIndy_20260927.rbf` (build 48, seed 5, m900) and `SGIIndy_20260918.rbf`
+(build 44, seed 1, built on Windows) stay in `releases/` beside it. `scripts/build.sh` writes that report into `reports/` after every
 compile; [deploy-and-debug.md](deploy-and-debug.md#building) has the flow.
 
 ## The map
 
 ```
- CLK_50M ─► pll ─► clk_sys, 50 MHz — every clock in the core but one
+ CLK_50M ─► pll ─► clk_sys, 50 MHz, and clk_cpu, 66.7 MHz, for the CPU
                      │
  hps_io ◄───────────►├─ OSD status, ioctl downloads (PROM, MAC), SCSI slots,
                      │  PS/2 keyboard and mouse, the MiSTer's RTC
@@ -49,7 +44,7 @@ compile; [deploy-and-debug.md](deploy-and-debug.md#building) has the flow.
 
 ## Memory: everything is in DDR3
 
-The machine has up to 128 MB of main memory and Newport 16 MB of frame buffer,
+The machine has up to 192 MB of main memory and Newport 16 MB of frame buffer,
 against about 690 KB of block RAM on the Cyclone V (5,662,720 bits), two
 thirds of which build 44 already uses for caches, line buffers and register
 files. There is no choice about where memory lives.
@@ -472,9 +467,13 @@ configuration registers, and nothing re-reads it.
 
 ## Clocks
 
-**One PLL output, 50 MHz**, and everything runs on it: the CPU, the chipset,
-Newport, `DDRAM_CLK` and `CLK_VIDEO`. Build 44 meets it with +0.979 ns of setup
-slack. Raising it means a fit and the timing report, not an edit made
+**Two PLL outputs: `clk_sys` at 50 MHz and `clk_cpu` at 66.667 MHz.** The CPU
+alone runs on `clk_cpu`; the chipset, Newport, `DDRAM_CLK` and `CLK_VIDEO` run
+on `clk_sys`. Both come off one 400 MHz VCO (/6 and /8), so they are
+synchronous at 4:3 and `rtl/cpu/cpu_xclk.sv` crosses between them without
+synchronisers; the tightest hop is 5 ns, so it carries no logic. The release of
+2026-12-11 meets both with +0.40 ns of setup slack.
+Raising it means a fit and the timing report, not an edit made
 hopefully — and see *Video out* on why it would not buy 60 Hz. The PLL is the
 template's MegaWizard `altera_pll`; its frequency is `output_clock_frequency0`
 in `rtl/pll/pll_0002.v` (Quartus computes the counters at elaboration), with
@@ -561,7 +560,7 @@ The comment above the writer in `sgiindy.sv` is the authoritative bit map.
 ## Installing a release
 
 ```
-/media/fat/_Computer/SGIIndy_20261116.rbf   the core, in any "_" folder
+/media/fat/_Computer/SGIIndy_20261211.rbf   the core, in any "_" folder
 /media/fat/games/SGIIndy/boot.rom           the PROM: releases/boot.rom
 ```
 

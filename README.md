@@ -13,11 +13,11 @@ programs drawn by a reimplementation of the Newport (XL) graphics board.
 | **IRIX 5.3** | boots to multi-user and the graphical login in about 90 seconds; installs from the IRIX 5.3 CD onto a blank disk image - see [Installing IRIX](docs/installing-irix.md) |
 | **Desktop** | X11 and the Indigo Magic desktop (4Dwm, the Toolchest, file manager, Console), keyboard and mouse |
 | **Graphics** | Newport with REX3, VC2, two XMAP9s, two CMAPs and the Bt445 RAMDAC, 24 bitplanes (`gfxinfo`: NG1 revision 4, REX3 revision B). X drawing, the IRIS GL demos (`ep`, `bongo`) and the xlock screen savers |
-| **CPU** | MIPS R4600 at 50 MHz with its FPU, 16 KB instruction and 16 KB data caches |
+| **CPU** | MIPS R4600 at 66.7 MHz with its FPU, 16 KB instruction and 16 KB data caches, and a 128 KB second-level cache |
 | **Memory** | 32, 48, 64, 128 or 192 MB |
 | **Storage** | the WD33C93 SCSI controller with two disks (SCSI IDs 1 and 2) and a CD-ROM drive (SCSI ID 6), all as image files on the SD card |
 | **Clock** | the Dallas DS1386 real-time clock, set from the MiSTer's clock at every start |
-| **Network** | the integral Ethernet (`ec0`, SEEQ 80C03 behind HPC3) on the MiSTer's eth0, eth1, a macvlan or tap0 (OSD *Network interface*); IRIX pings, telnets and FTPs at about 2.3 MB/s each way. Needs a Main_MiSTer with the SGI Indy support (`support/sgi`, not yet in the official MiSTer) |
+| **Network** | the integral Ethernet (`ec0`, SEEQ 80C03 behind HPC3) on the MiSTer's eth0, eth1, a macvlan or tap0 (OSD *Network interface*); IRIX pings, telnets and FTPs at about 2.3 MB/s each way. Needs a Main_MiSTer with the SGI Indy support (`support/sgi`) |
 | **Sound** | the HAL2 audio processor fed by HPC3's PBUS DMA: the PROM's startup chime, and IRIX's audio (`kdsp_a2`) at 48 kHz stereo through the MiSTer's audio output, with IRIX's volume control |
 
 ### Not there yet
@@ -27,13 +27,16 @@ programs drawn by a reimplementation of the Newport (XL) graphics board.
 - **Saved PROM settings**: the PROM's environment (`setenv`) is not kept when
   the core is reloaded. The defaults boot from the disk at SCSI ID 1, which is
   all IRIX needs.
-- **Speed**: the CPU has no second-level cache and its memory is the DE10-Nano's
-  DDR3 behind the HPS bridge, so IRIX runs noticeably slower than a real Indy.
+- **Speed**: memory is the DE10-Nano's DDR3 behind the HPS bridge, so IRIX runs noticeably slower than a real Indy.
   GL animation is slow, and the display is refreshed internally at about 27 Hz
   (the MiSTer scaler converts it to your HDMI mode).
 - Parallel port, ISDN, video capture (VINO) and IndyCam are not implemented.
 
 ### Fixed since the first release
+
+**The IRIX 6 clock ran slow.** IRIX 6.2 took the CPU for a faster one than it
+was and kept time at 0.76x. `Count` now runs at 33 MHz, which `hinv` shows as
+a 66 MHz processor, and the clock keeps time.
 
 **IRIX 6 shutdown used to wait for ever.** "The system is shutting down"
 stayed on screen because the kernel was waiting for the power to go away and

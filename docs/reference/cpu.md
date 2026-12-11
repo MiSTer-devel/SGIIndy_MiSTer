@@ -17,7 +17,7 @@ repeating them.
 |---|---|
 | Part | MIPS R4600: MIPS III, big-endian, with its FPU |
 | Identity | `PRId` `0x2020` (implementation 0x20, revision 2.0); `FIR` `0x2020` |
-| Clock | `clk_sys`, 50 MHz, clock enable tied high; `Count` advances 33 times every 50 clocks (33 MHz, so software sees a 66 MHz CPU) |
+| Clock | `clk_cpu`, 66.667 MHz, clock enable tied high, crossed to the 50 MHz bus by `rtl/cpu/cpu_xclk.sv`; `Count` advances 99 times every 200 clocks (33 MHz, so software sees a 66 MHz CPU) |
 | TLB | 48 entries, all matched at once, behind a one-page instruction mini-TLB and a four-entry data mini-TLB |
 | Instruction cache | 16 KB, direct-mapped, 32-byte lines, physically indexed and tagged |
 | Data cache | 16 KB, direct-mapped, 32-byte lines, write-back, physically indexed and tagged |
@@ -71,8 +71,8 @@ and the kernel-mode rule in
 [cpu-validation.md](cpu-validation.md#kernel-mode-is-exl-or-erl-not-just-ksu) -
 is listed in UPSTREAM.md, as is the one thing it brings that this core does not
 take: a clock-domain-crossing mailbox on the memory path. Here `clk1x`,
-`clk2x` and `clk93` are all the one system clock, where the mailbox was only
-dead clocks on every uncached access and every miss.
+`clk2x` and `clk93` are all one clock, `clk_cpu`, and `cpu_xclk.sv` does the
+crossing outside the CPU, where the mailbox was only dead clocks on every uncached access and every miss.
 
 Every local change carries an `-- SGI:` comment giving its reason.
 `tools/diff_upstream.sh <Arcade-KillerInstinct_MiSTer checkout>` prints the
