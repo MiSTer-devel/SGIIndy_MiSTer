@@ -78,7 +78,7 @@ def md5(path):
 
 
 CLOCK_NAMES = [
-    (r"^emu\|pll\|.*counter\[1\]", "CPU clock (clk_cpu, 66.7 MHz)"),
+    (r"^emu\|pll\|.*general[1]", "CPU clock (clk_cpu, 66.7 MHz)"),
     (r"^emu\|pll\|", "core clock (clk_sys, 50 MHz)"),
     (r"^pll_hdmi\|", "HDMI pixel clock"),
     (r"^pll_audio\|", "audio clock"),
