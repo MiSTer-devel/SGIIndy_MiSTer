@@ -32,7 +32,7 @@ must be positive; a negative one is a failed timing check.
 | clock | setup | hold | recovery | removal | min pulse width |
 |---|---:|---:|---:|---:|---:|
 | HDMI pixel clock | 0.396 | 0.240 | 3.675 | 0.928 | 1.928 |
-| core clock (clk_sys, 50 MHz) | 0.400 | 0.194 |  |  | 6.074 |
+| CPU clock (clk_cpu, 66.7 MHz) | 0.400 | 0.194 |  |  | 6.074 |
 | core clock (clk_sys, 50 MHz) | 0.403 | 0.245 | 9.096 | 0.695 | 8.563 |
 | HPS bridge clock | 3.407 | 0.411 | 6.225 | 1.616 | 3.600 |
 | SPI (HPS link) | 5.032 | 0.462 |  |  | 4.208 |
