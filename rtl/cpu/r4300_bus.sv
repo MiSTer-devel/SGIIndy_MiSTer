@@ -102,9 +102,36 @@
 //  eighteen pass, with the caches on and with `--no-icache --no-dcache`. The
 //  concern was real and the answer is that it works; both are recorded here
 //  rather than one of them - see docs/reference/cpu-validation.md.
+//  BEHIND THE CLOCK CROSSING (XCLK = 1). cpu_xclk registers everything this
+//  module gives the CPU (mem_done, mem_dataRead, the fill port) on the bus
+//  side before the CPU's clock takes it, and registers the CPU's request and
+//  payload on the bus side before this module sees them. Registering the
+//  answer here as well put a bus clock on every transaction that the
+//  one-clock design does not pay (a fill lost ~45 ns to the crossing,
+//  perf-cpu66 against build 67). So with XCLK = 1:
+//
+//    * mem_done and mem_dataRead are combinational in the clock of the
+//      bus_ack that completes the access, like fill_data_ready and fill_data
+//      already are, and cpu_xclk's register is their register (it holds
+//      mem_dataRead until the next completion). The last beat of a fill and
+//      mem_done then reach cpu_xclk in the same bus clock. The instruction
+//      cache takes both in one CPU clock (its fill_done is registered); the
+//      data cache does not - that is rule 3 of CACHE LINE FILLS, the same
+//      race S_FILLEND used to cover - so cpu_xclk holds a data line fill's
+//      mem_done one CPU clock behind its last beat.
+//
+//    * the request keeps its registers here. Taking it combinationally off
+//      cpu_xclk's payload registers (tried 2026-12-10) put the bank decode
+//      on the 5 ns CPU-to-bus hop, missed timing, and lost two stores to a
+//      freshly filled stack line in the PROM boot sim; it was dropped.
 //============================================================================
 
 module r4300_bus
+#(
+    // 1: the CPU is on its own clock and reaches this module through
+    // rtl/cpu/cpu_xclk.sv. See "BEHIND THE CLOCK CROSSING" below.
+    parameter int XCLK = 0
+)
 (
     input  logic        clk,
     input  logic        reset,
@@ -168,7 +195,6 @@ module r4300_bus
     state_t state;
 
     logic [2:0] aoff;     // byte offset of the request within its doubleword
-    assign bus_aoff = aoff;
 
     // The mem_size values that mean "line fill"; anything else is "001".
     localparam logic [2:0] SZ_DLINE = 3'b010;   // 16 bytes, two beats
@@ -208,60 +234,69 @@ module r4300_bus
     assign fill_data       = bswap64(bus_rdata);
     assign fill_data_ready = (state == S_FILL) && bus_ack;
 
+    // The one-clock design's registered outputs. With XCLK = 1 only the
+    // mem_done and mem_dataRead are not taken from these.
+    logic        bus_req_q, bus_we_q, bus_ifill_q, bus_dfill_q, mem_done_q, fill_grant_q;
+    logic [31:0] bus_addr_q;
+    logic [63:0] bus_wdata_q, mem_dataRead_q;
+    logic  [7:0] bus_be_q;
+    logic  [2:0] bus_burst_q;
+    logic [191:0] bus_wdata3_q;
+
     always_ff @(posedge clk) begin
         if (reset) begin
             state           <= S_IDLE;
-            bus_req         <= 1'b0;
-            bus_ifill       <= 1'b0;
-            bus_dfill       <= 1'b0;
-            mem_done        <= 1'b0;
-            fill_grant      <= 1'b0;
+            bus_req_q         <= 1'b0;
+            bus_ifill_q       <= 1'b0;
+            bus_dfill_q       <= 1'b0;
+            mem_done_q        <= 1'b0;
+            fill_grant_q      <= 1'b0;
         end else begin
-            mem_done        <= 1'b0;
-            bus_req         <= 1'b0;
-            fill_grant      <= 1'b0;
+            mem_done_q        <= 1'b0;
+            bus_req_q         <= 1'b0;
+            fill_grant_q      <= 1'b0;
 
             case (state)
                 S_IDLE:
                     if (mem_request) begin
-                        bus_req   <= 1'b1;
-                        bus_we    <= ~mem_rnw;
-                        bus_ifill <= is_fill && (mem_size == SZ_ILINE_X);
-                        bus_dfill <= is_fill && (mem_size == SZ_ILINE);
+                        bus_req_q   <= 1'b1;
+                        bus_we_q    <= ~mem_rnw;
+                        bus_ifill_q <= is_fill && (mem_size == SZ_ILINE_X);
+                        bus_dfill_q <= is_fill && (mem_size == SZ_ILINE);
                         if (is_fill) begin
                             // Every beat is a whole doubleword, so the offset
                             // within one is zero for all of them.
                             aoff       <= 3'b000;
-                            bus_be     <= 8'hFF;
-                            bus_addr   <= (mem_size != SZ_DLINE)
+                            bus_be_q     <= 8'hFF;
+                            bus_addr_q   <= (mem_size != SZ_DLINE)
                                             ? {mem_address[31:5], 5'b00000}
                                             : {mem_address[31:4], 4'b0000};
                             fill_beat  <= 2'd0;
                             fill_last  <= (mem_size != SZ_DLINE) ? 2'd3 : 2'd1;
-                            bus_burst  <= (mem_size != SZ_DLINE) ? 3'd4 : 3'd2;
+                            bus_burst_q  <= (mem_size != SZ_DLINE) ? 3'd4 : 3'd2;
                             // Safe to raise here: no device answers in the
                             // cycle it is asked, so the first beat cannot
                             // arrive before this has been taken and dropped.
-                            fill_grant <= 1'b1;
+                            fill_grant_q <= 1'b1;
                             state      <= S_FILL;
                         end else if (is_wline) begin
                             aoff       <= 3'b000;
-                            bus_addr   <= {mem_address[31:5], 5'b00000};
-                            bus_burst  <= 3'd4;
-                            bus_be     <= 8'hFF;
-                            bus_wdata  <= wline_word(mem_dataWrite);
-                            bus_wdata3 <= {wline_word(mem_dataWrite3[191:128]),
+                            bus_addr_q   <= {mem_address[31:5], 5'b00000};
+                            bus_burst_q  <= 3'd4;
+                            bus_be_q     <= 8'hFF;
+                            bus_wdata_q  <= wline_word(mem_dataWrite);
+                            bus_wdata3_q <= {wline_word(mem_dataWrite3[191:128]),
                                            wline_word(mem_dataWrite3[127:64]),
                                            wline_word(mem_dataWrite3[63:0])};
                             state      <= S_BUSY;
                         end else begin
                             aoff      <= mem_address[2:0];
-                            bus_addr  <= {mem_address[31:3], 3'b000};
-                            bus_burst <= 3'd1;
-                            bus_wdata <= bswap64(wdata_le);
+                            bus_addr_q  <= {mem_address[31:3], 3'b000};
+                            bus_burst_q <= 3'd1;
+                            bus_wdata_q <= bswap64(wdata_le);
                             // be[7-L] guards bus_wdata[63-8L -: 8], which
                             // carries lane L, so the mask reverses with it.
-                            for (int L = 0; L < 8; L++) bus_be[7-L] <= wmask_le[L];
+                            for (int L = 0; L < 8; L++) bus_be_q[7-L] <= wmask_le[L];
                             state     <= S_BUSY;
                         end
                     end
@@ -271,8 +306,8 @@ module r4300_bus
                         // Data must be valid in the same cycle mem_done goes
                         // high: cpu.vhd latches mem_dataRead into
                         // mem_finished_dataRead on that very edge.
-                        mem_dataRead <= bswap64(bus_rdata) >> {aoff, 3'b000};
-                        mem_done     <= 1'b1;
+                        mem_dataRead_q <= bswap64(bus_rdata) >> {aoff, 3'b000};
+                        mem_done_q     <= 1'b1;
                         state        <= S_IDLE;
                     end
 
@@ -281,12 +316,12 @@ module r4300_bus
                         // The cache takes the line from fill_data; nothing
                         // reads mem_dataRead for a fill. Driven anyway so a
                         // trace of the last beat is not stale data.
-                        mem_dataRead    <= bswap64(bus_rdata);
+                        mem_dataRead_q    <= bswap64(bus_rdata);
                         if (fill_beat == fill_last) begin
                             // The last beat is written on this edge and
                             // mem_done rises on it; the cache sees ram_done a
                             // clock later. See CACHE LINE FILLS above.
-                            mem_done  <= 1'b1;
+                            mem_done_q  <= 1'b1;
                             state     <= S_IDLE;
                         end else begin
                             fill_beat <= fill_beat + 2'd1;
@@ -294,13 +329,13 @@ module r4300_bus
                             // it is streaming or not, so a re-issue starts
                             // where the responder stopped and a bus trace
                             // shows every word at its own address.
-                            bus_addr  <= bus_addr + 32'd8;
+                            bus_addr_q  <= bus_addr_q + 32'd8;
                             if (bus_last) begin
                                 // The responder stopped short of the line:
                                 // ask for what is left, one request for all
                                 // of it, and let it decide again.
-                                bus_req   <= 1'b1;
-                                bus_burst <= 3'(fill_last - fill_beat);
+                                bus_req_q   <= 1'b1;
+                                bus_burst_q <= 3'(fill_last - fill_beat);
                             end
                         end
                     end
@@ -309,5 +344,42 @@ module r4300_bus
             endcase
         end
     end
+
+    //------------------------------------------------------------------
+    // The outputs. See BEHIND THE CLOCK CROSSING above for XCLK = 1.
+    //------------------------------------------------------------------
+    generate if (XCLK != 0) begin : g_xclk
+        // The request side keeps its registers (see BEHIND THE CLOCK
+        // CROSSING); only the answer is taken straight off the bus.
+        assign bus_req      = bus_req_q;
+        assign fill_grant   = fill_grant_q;
+        assign bus_we       = bus_we_q;
+        assign bus_ifill    = bus_ifill_q;
+        assign bus_dfill    = bus_dfill_q;
+        assign bus_aoff     = aoff;
+        assign bus_be       = bus_be_q;
+        assign bus_addr     = bus_addr_q;
+        assign bus_burst    = bus_burst_q;
+        assign bus_wdata    = bus_wdata_q;
+        assign bus_wdata3   = bus_wdata3_q;
+        // Completion in the clock of its bus_ack; cpu_xclk registers it.
+        assign mem_done     = bus_ack && ((state == S_BUSY) ||
+                                          (state == S_FILL && fill_beat == fill_last));
+        assign mem_dataRead = bswap64(bus_rdata) >> {aoff, 3'b000};
+    end else begin : g_oneclk
+        assign bus_req      = bus_req_q;
+        assign fill_grant   = fill_grant_q;
+        assign bus_we       = bus_we_q;
+        assign bus_ifill    = bus_ifill_q;
+        assign bus_dfill    = bus_dfill_q;
+        assign bus_aoff     = aoff;
+        assign bus_be       = bus_be_q;
+        assign bus_addr     = bus_addr_q;
+        assign bus_burst    = bus_burst_q;
+        assign bus_wdata    = bus_wdata_q;
+        assign bus_wdata3   = bus_wdata3_q;
+        assign mem_done     = mem_done_q;
+        assign mem_dataRead = mem_dataRead_q;
+    end endgenerate
 
 endmodule

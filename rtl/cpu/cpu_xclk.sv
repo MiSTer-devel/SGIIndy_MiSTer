@@ -40,7 +40,10 @@
 //  fill_data / fill_data_ready are combinational in r4300_bus (bus_rdata /
 //  bus_ack, build 38), so the bus-side register is needed for timing on them
 //  anyway; mem_done, mem_dataRead and fill_grant go through it too so that
-//  all five keep the relative timing r4300_bus gives them.
+//  all five keep the relative timing r4300_bus gives them. With r4300_bus's
+//  XCLK = 1 mem_done and mem_dataRead are combinational too, and the
+//  register here is their only one (r4300_bus.sv, BEHIND THE CLOCK
+//  CROSSING).
 //============================================================================
 
 module cpu_xclk
@@ -120,7 +123,10 @@ module cpu_xclk
         done_s  <= b_done;
         grant_s <= b_fill_grant;
         ready_s <= b_fill_data_ready;
-        rdata_s <= b_dataRead;
+        // Held from one completion to the next: with r4300_bus's XCLK = 1
+        // b_dataRead is valid only in the clock of b_done, and this is the
+        // register that used to hold it there.
+        if (b_done) rdata_s <= b_dataRead;
         fdata_s <= b_fill_data;
     end
 
@@ -140,7 +146,24 @@ module cpu_xclk
 
     wire rsp_new = rsp_ph_c ^ rsp_ph_q;  // first CPU clock of a bus clock
 
-    assign c_done            = rsp_new & done_c;
+    // With r4300_bus's XCLK = 1 mem_done comes in the bus clock of a fill's
+    // last beat, so both would reach the CPU in one CPU clock. The data cache
+    // cannot take that: it reads the line (and merges a store into it) on
+    // port B in the clock it sees ram_done, and cpu.vhd's register in front
+    // of ram_done is then on the very edge that writes the last beat on port
+    // A - the read-during-write r4300_bus.sv's CACHE LINE FILLS rule 3 is
+    // about (seen in the sim as a jump table read stale out of a fresh line).
+    // So mem_done for a DATA line fill that arrives with its last beat is
+    // held one CPU clock; the instruction cache's fill_done is registered and
+    // needs no gap, and a single access has no beats. c_size/c_rnw are the
+    // CPU's own payload, held for the whole transaction.
+    wire  dline     = c_rnw && (c_size == 3'b100 || c_size == 3'b010);
+    wire  done_now  = rsp_new & done_c;
+    wire  done_hold = done_now & ready_c & dline;
+    logic done_late = 1'b0;
+    always_ff @(posedge clk_cpu) done_late <= done_hold;
+
+    assign c_done            = (done_now & ~done_hold) | done_late;
     assign c_fill_grant      = rsp_new & grant_c;
     assign c_fill_data_ready = rsp_new & ready_c;
 

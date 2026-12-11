@@ -540,7 +540,7 @@ module sgi_indy #(
     logic        bus_dfill;
     logic        bus_last;
 
-    r4300_bus u_bus (
+    r4300_bus #(.XCLK(CPU_XCLK)) u_bus (
         .clk           (clk),
         .reset         (reset),
         .mem_request   (mem_request),
